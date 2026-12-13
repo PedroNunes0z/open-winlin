@@ -31,6 +31,22 @@ interface PasswordState {
   resolve: (value: string | null) => void;
 }
 
+interface VariablesState {
+  text: string;
+  vars: string[];
+  onConfirm: (filled: string) => void;
+}
+
+interface MentionPreviewState {
+  name: string;
+}
+
+interface PromptGroupState {
+  id: string;
+  name: string;
+  group: string;
+}
+
 class Modals {
   createProject = $state(false);
   createPrompt = $state(false);
@@ -41,6 +57,9 @@ class Modals {
   library = $state<{ kind: LibraryKind; item?: ApiItem | IdeItem | SiteItem } | null>(null);
   task = $state<TaskState | null>(null);
   attachment = $state<AttachmentPreviewState | null>(null);
+  variables = $state<VariablesState | null>(null);
+  mentionPreview = $state<MentionPreviewState | null>(null);
+  promptGroup = $state<PromptGroupState | null>(null);
 
   /** Pede uma senha e devolve o que foi digitado (ou `null` se cancelar). */
   askPassword(options: { title: string; description: string; confirmLabel: string }): Promise<string | null> {

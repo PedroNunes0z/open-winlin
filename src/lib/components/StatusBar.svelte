@@ -2,13 +2,14 @@
   import { ai } from '$lib/ai-state.svelte';
   import { fileKind } from '$lib/formats';
   import { store } from '$lib/workspace.svelte';
-  import { countWords } from '$lib/utils';
+  import { countWords, estimateTokens } from '$lib/utils';
   import FileKindBadge from './FileKindBadge.svelte';
 
   const content = $derived(store.prompt?.content ?? '');
   const kind = $derived(store.prompt ? fileKind(store.prompt.name) : null);
   const words = $derived(countWords(content));
   const chars = $derived(content.length);
+  const tokens = $derived(estimateTokens(content));
 
   const aiLabel = $derived(
     !store.data.ai.enabled
@@ -36,6 +37,17 @@
   <span class="status-item">{words} {words === 1 ? 'palavra' : 'palavras'}</span>
   <span class="sep">·</span>
   <span class="status-item">{chars} caracteres</span>
+  <span class="sep">·</span>
+  <span class="status-item" title="Estimativa aproximada de tokens para modelos de IA">
+    ~{tokens.toLocaleString('pt-BR')} {tokens === 1 ? 'token' : 'tokens'}
+  </span>
+  <span class="sep">·</span>
+  <span
+    class="status-item"
+    title="Estimativa aproximada de tokens para modelos de IA (~4 caracteres por token)"
+  >
+    ~{tokens.toLocaleString('pt-BR')} {tokens === 1 ? 'token' : 'tokens'}
+  </span>
   <span class="spacer"></span>
   <span class="status-item" data-tone={ai.available && store.data.ai.enabled ? 'ok' : 'muted'}>{aiLabel}</span>
   <span class="sep">·</span>

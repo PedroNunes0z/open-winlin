@@ -26,6 +26,7 @@
   import { markdownEditTokens, type MarkdownEditKind, type MarkdownEditToken } from '$lib/markdown-edit';
   import { modals } from '$lib/modals.svelte';
   import { aiCancel, aiGenerate, aiGenerateStream, listenAiStream } from '$lib/native';
+  import type { CustomSelectionAction } from '$lib/types';
   import { store } from '$lib/workspace.svelte';
   import { uid } from '$lib/utils';
   import { wordbook, type WordEntry } from '$lib/wordbook.svelte';
@@ -61,6 +62,7 @@
   let pendingRange = $state<{ start: number; end: number; text: string } | null>(null);
   let suggestTimer: ReturnType<typeof setTimeout> | null = null;
   let scrollTop = $state(0);
+  let ignoreSyncUntil = 0;
   let lineHeights = $state<number[]>([]);
   let lineHeightPx = $state(22);
   let measureFrame = 0;
@@ -428,11 +430,51 @@
     });
   }
 
+  $effect(() => {
+    const signal = editor.scrollSignal;
+    if (signal.seq === 0 || signal.source !== 'preview') return;
+    const el = element;
+    if (!el) return;
+    const max = el.scrollHeight - el.clientHeight;
+    if (max <= 0) return;
+    ignoreSyncUntil = Date.now() + 120;
+    el.scrollTop = signal.ratio * max;
+    scrollTop = el.scrollTop;
+  });
+
   function syncScroll(event: Event) {
-    scrollTop = (event.currentTarget as HTMLTextAreaElement).scrollTop;
-    scrollLeft = (event.currentTarget as HTMLTextAreaElement).scrollLeft;
+    const el = event.currentTarget as HTMLTextAreaElement;
+    scrollTop = el.scrollTop;
+    scrollLeft = el.scrollLeft;
     /* A barra de revisão acompanha o texto quando a vista rola. */
     if (selectionAnchor) measureSelectionAnchor();
+    if (Date.now() >= ignoreSyncUntil) {
+      const max = el.scrollHeight - el.clientHeight;
+      if (max > 0) editor.emitScroll('editor', el.scrollTop / max);
+    }
+  }
+
+  function mentionAtOffset(source: string, offset: number): string | null {
+    const regex = /@([\p{L}\w][\p{L}\w./-]*)/gu;
+    for (let match = regex.exec(source); match; match = regex.exec(source)) {
+      const name = match[1].replace(/[.,;:!?]+$/, '');
+      const start = match.index;
+      const end = start + 1 + name.length;
+      if (offset >= start && offset <= end) return name;
+    }
+    return null;
+  }
+
+  function onEditorClick(event: MouseEvent) {
+    syncSelection();
+    if (!(event.ctrlKey || event.metaKey) || !textTools) return;
+    const el = event.currentTarget as HTMLTextAreaElement;
+    const found = mentionAtOffset(el.value, el.selectionStart);
+    if (!found) return;
+    if (store.resolveMentionTarget(found)) {
+      event.preventDefault();
+      modals.mentionPreview = { name: found };
+    }
   }
 
   function scrollEditorToLine(line: number) {
@@ -971,15 +1013,24 @@
     syncSelection();
   }
 
-  async function runSelectionAction(action: 'reduce' | 'expand' | 'grammar') {
+  async function runSelectionAction(action: 'reduce' | 'expand' | 'grammar' | CustomSelectionAction) {
     const target = selection.text.trim();
     if (!target) return;
-    const instructions = {
+    const builtInInstructions = {
       reduce: 'Reescreva o texto abaixo de forma mais curta, mantendo o sentido. Responda só com o texto final.',
       expand: 'Reescreva o texto abaixo com mais detalhe e clareza, sem inventar fatos. Responda só com o texto final.',
       grammar: 'Corrija gramática, ortografia e pontuação do texto abaixo em português do Brasil, sem mudar o estilo. Responda só com o texto final.',
     } as const;
-    const titles = { reduce: 'Versão reduzida', expand: 'Versão ampliada', grammar: 'Texto corrigido' } as const;
+    const builtInTitles = {
+      reduce: 'Versão reduzida',
+      expand: 'Versão ampliada',
+      grammar: 'Texto corrigido',
+    } as const;
+    const instruction =
+      typeof action === 'string'
+        ? builtInInstructions[action]
+        : `${action.instruction} Responda só com o texto final.`;
+    const title = typeof action === 'string' ? builtInTitles[action] : action.label;
     if (!ai.available) {
       store.notify('A IA local precisa estar ligada para revisar a seleção.', 'error');
       return;
@@ -991,11 +1042,11 @@
       const response = await aiGenerate({
         model: store.data.ai.model,
         system: 'Você é um editor de textos em português do Brasil. Responda apenas com o texto revisado.',
-        prompt: `${instructions[action]}\n\n${target}`,
+        prompt: `${instruction}\n\n${target}`,
         maxTokens: 320,
         temperature: 0.3,
       });
-      resultTitle = titles[action];
+      resultTitle = title;
       resultText = response.trim();
       resultOpen = true;
     } catch (error) {
@@ -1344,7 +1395,7 @@
         onkeydown={onKeydown}
         onkeyup={syncSelection}
         onmouseup={syncSelection}
-        onclick={syncSelection}
+        onclick={onEditorClick}
         onselect={syncSelection}
         oncompositionstart={() => (composing = true)}
         oncompositionend={() => (composing = false)}
@@ -1454,6 +1505,16 @@
           <button type="button" onclick={() => runSelectionAction('grammar')} disabled={selectionBusy}>
             Gramática
           </button>
+          {#each store.data.ai.customActions as custom (custom.id)}
+            <button
+              type="button"
+              title={custom.instruction}
+              onclick={() => runSelectionAction(custom)}
+              disabled={selectionBusy}
+            >
+              {custom.label}
+            </button>
+          {/each}
           {#if selectionBusy}<span class="selection-spinner">…</span>{/if}
         </div>
       {/if}
@@ -2110,14 +2171,15 @@
   .selection-tools {
     position: absolute;
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     gap: 2px;
+    max-width: min(520px, calc(100% - 16px));
     padding: 3px 4px;
     background: var(--surface);
     border: 1px solid var(--border-strong);
     border-radius: 8px;
     box-shadow: 0 12px 30px -18px rgb(20 24 20 / 0.55);
-    white-space: nowrap;
     z-index: 6;
     animation: selection-tools-in 110ms ease-out;
   }

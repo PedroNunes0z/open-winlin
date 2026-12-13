@@ -490,6 +490,13 @@
   line-height: 1.5;
   white-space: nowrap;
   box-decoration-break: clone;
+  cursor: pointer;
+  transition: background-color 120ms ease, box-shadow 120ms ease;
+}
+
+.doc .mention-ref:hover {
+  background: color-mix(in srgb, var(--marker) 56%, transparent);
+  box-shadow: inset 0 0 0 1px var(--accent);
 }
 
 .doc blockquote {

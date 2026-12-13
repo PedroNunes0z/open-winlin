@@ -1,5 +1,8 @@
 <script lang="ts">
   import {
+    ChevronDown,
+    ChevronRight,
+    Copy,
     ExternalLink,
     FileText,
     FolderOpen,
@@ -11,8 +14,10 @@
     Plus,
     RefreshCw,
     RotateCcw,
+    Star,
     StickyNote,
     Sparkles,
+    Tag,
     Terminal,
     Trash2,
     X,
@@ -25,13 +30,40 @@
   import { skills } from '$lib/skills.svelte';
   import { store } from '$lib/workspace.svelte';
   import { formatBytes } from '$lib/utils';
+  import type { Prompt } from '$lib/types';
   import AttachmentThumb from './AttachmentThumb.svelte';
   import FileKindBadge from './FileKindBadge.svelte';
 
   let libraryMenuOpen = $state(false);
   let dragDepth = $state(0);
+  let collapsedGroups = $state<Record<string, boolean>>({});
 
   const project = $derived(store.project);
+  const favoritePrompts = $derived(project.prompts.filter((item) => item.favorite));
+  const groupedPrompts = $derived.by(() => {
+    const map = new Map<string, Prompt[]>();
+    const ungrouped: Prompt[] = [];
+    for (const item of project.prompts) {
+      if (item.favorite) continue;
+      const group = item.group?.trim() ?? '';
+      if (!group) {
+        ungrouped.push(item);
+      } else {
+        const list = map.get(group) ?? [];
+        list.push(item);
+        map.set(group, list);
+      }
+    }
+    const groups = [...map.entries()]
+      .sort(([a], [b]) => a.localeCompare(b, 'pt-BR'))
+      .map(([name, items]) => ({ name, items }));
+    return { groups, ungrouped };
+  });
+  const hasOrganization = $derived(favoritePrompts.length > 0 || groupedPrompts.groups.length > 0);
+
+  function toggleGroup(name: string) {
+    collapsedGroups = { ...collapsedGroups, [name]: !collapsedGroups[name] };
+  }
   const libraryKinds: { id: LibraryKind; label: string; icon: typeof KeyRound }[] = [
     { id: 'api', label: 'API', icon: KeyRound },
     { id: 'ide', label: 'IDE', icon: Terminal },
@@ -222,43 +254,162 @@
       {#if project.prompts.length === 0}
         <p class="empty-hint">Nenhum arquivo ainda. Crie o primeiro para começar.</p>
       {/if}
-      <ul class="list">
-        {#each project.prompts as prompt (prompt.id)}
-          {@const promptKind = fileKind(prompt.name)}
-          <li class="row" data-active={store.data.activePromptId === prompt.id}>
+
+      {#snippet promptRow(prompt: Prompt)}
+        {@const promptKind = fileKind(prompt.name)}
+        <li class="row" data-active={store.data.activePromptId === prompt.id}>
+          <button
+            type="button"
+            class="row-main"
+            onclick={() => store.openPrompt(prompt.id)}
+            title={prompt.group ? `${prompt.name} · ${prompt.group}` : prompt.name}
+          >
+            <span class="row-icon">
+              {#if prompt.favorite}
+                <Star size={12} strokeWidth={1.8} class="star-filled" />
+              {:else}
+                <FileText size={13} strokeWidth={1.7} />
+              {/if}
+            </span>
+            <span class="row-name">{stripFileExtension(prompt.name) || prompt.name}</span>
+            <FileKindBadge kind={promptKind} />
+          </button>
+          <div class="row-actions">
             <button
               type="button"
-              class="row-main"
-              onclick={() => store.openPrompt(prompt.id)}
-              title={prompt.name}
+              class="icon-btn"
+              class:is-favorite={prompt.favorite}
+              title={prompt.favorite ? 'Remover dos favoritos' : 'Fixar nos favoritos'}
+              aria-label={prompt.favorite ? 'Remover dos favoritos' : 'Fixar nos favoritos'}
+              onclick={() => store.toggleFavoritePrompt(prompt.id)}
             >
-              <span class="row-icon"><FileText size={13} strokeWidth={1.7} /></span>
-              <span class="row-name">{stripFileExtension(prompt.name) || prompt.name}</span>
-              <FileKindBadge kind={promptKind} />
+              <Star size={12} strokeWidth={1.8} />
             </button>
-            <div class="row-actions">
-              <button
-                type="button"
-                class="icon-btn"
-                title="Renomear"
-                onclick={() =>
-                  (modals.rename = { kind: 'prompt', id: prompt.id, value: prompt.name })}
-              >
-                <Pencil size={12} strokeWidth={1.7} />
-              </button>
-              <button
-                type="button"
-                class="icon-btn"
-                title="Excluir"
-                onclick={() =>
-                  modals.askDeletePrompt(prompt.name, () => store.deletePrompt(prompt.id))}
-              >
-                <Trash2 size={12} strokeWidth={1.7} />
-              </button>
-            </div>
-          </li>
+            <button
+              type="button"
+              class="icon-btn"
+              title={prompt.group ? `Grupo: ${prompt.group}` : 'Definir grupo'}
+              aria-label="Definir grupo"
+              onclick={() =>
+                (modals.promptGroup = { id: prompt.id, name: prompt.name, group: prompt.group ?? '' })}
+            >
+              <Tag size={12} strokeWidth={1.7} />
+            </button>
+            <button
+              type="button"
+              class="icon-btn"
+              title="Duplicar arquivo"
+              aria-label="Duplicar arquivo"
+              onclick={() => store.duplicatePrompt(prompt.id)}
+            >
+              <Copy size={12} strokeWidth={1.7} />
+            </button>
+            <button
+              type="button"
+              class="icon-btn"
+              title="Renomear"
+              aria-label="Renomear"
+              onclick={() =>
+                (modals.rename = { kind: 'prompt', id: prompt.id, value: prompt.name })}
+            >
+              <Pencil size={12} strokeWidth={1.7} />
+            </button>
+            <button
+              type="button"
+              class="icon-btn"
+              title="Excluir"
+              aria-label="Excluir"
+              onclick={() =>
+                modals.askDeletePrompt(prompt.name, () => store.deletePrompt(prompt.id))}
+            >
+              <Trash2 size={12} strokeWidth={1.7} />
+            </button>
+          </div>
+        </li>
+      {/snippet}
+
+      {#if hasOrganization}
+        {#if favoritePrompts.length > 0}
+          <div class="subgroup">
+            <button
+              type="button"
+              class="subgroup-head"
+              onclick={() => toggleGroup('__fav__')}
+            >
+              {#if collapsedGroups['__fav__']}
+                <ChevronRight size={11} strokeWidth={2} />
+              {:else}
+                <ChevronDown size={11} strokeWidth={2} />
+              {/if}
+              <span>Favoritos</span>
+              <span class="subgroup-count">{favoritePrompts.length}</span>
+            </button>
+            {#if !collapsedGroups['__fav__']}
+              <ul class="list">
+                {#each favoritePrompts as prompt (prompt.id)}
+                  {@render promptRow(prompt)}
+                {/each}
+              </ul>
+            {/if}
+          </div>
+        {/if}
+
+        {#each groupedPrompts.groups as folder (folder.name)}
+          <div class="subgroup">
+            <button
+              type="button"
+              class="subgroup-head"
+              onclick={() => toggleGroup(folder.name)}
+            >
+              {#if collapsedGroups[folder.name]}
+                <ChevronRight size={11} strokeWidth={2} />
+              {:else}
+                <ChevronDown size={11} strokeWidth={2} />
+              {/if}
+              <span class="subgroup-name">{folder.name}</span>
+              <span class="subgroup-count">{folder.items.length}</span>
+            </button>
+            {#if !collapsedGroups[folder.name]}
+              <ul class="list">
+                {#each folder.items as prompt (prompt.id)}
+                  {@render promptRow(prompt)}
+                {/each}
+              </ul>
+            {/if}
+          </div>
         {/each}
-      </ul>
+
+        {#if groupedPrompts.ungrouped.length > 0}
+          <div class="subgroup">
+            <button
+              type="button"
+              class="subgroup-head"
+              onclick={() => toggleGroup('__other__')}
+            >
+              {#if collapsedGroups['__other__']}
+                <ChevronRight size={11} strokeWidth={2} />
+              {:else}
+                <ChevronDown size={11} strokeWidth={2} />
+              {/if}
+              <span>Outros</span>
+              <span class="subgroup-count">{groupedPrompts.ungrouped.length}</span>
+            </button>
+            {#if !collapsedGroups['__other__']}
+              <ul class="list">
+                {#each groupedPrompts.ungrouped as prompt (prompt.id)}
+                  {@render promptRow(prompt)}
+                {/each}
+              </ul>
+            {/if}
+          </div>
+        {/if}
+      {:else}
+        <ul class="list">
+          {#each project.prompts as prompt (prompt.id)}
+            {@render promptRow(prompt)}
+          {/each}
+        </ul>
+      {/if}
     </section>
 
     <section
@@ -637,6 +788,52 @@
     font-family: var(--font-mono);
     font-size: 10px;
     opacity: 0.8;
+  }
+
+  .subgroup {
+    margin-bottom: 6px;
+  }
+
+  .subgroup-head {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    width: 100%;
+    padding: 3px 6px;
+    border-radius: 5px;
+    font-size: 11px;
+    font-weight: 500;
+    color: var(--muted-foreground);
+    text-align: left;
+  }
+
+  .subgroup-head:hover {
+    background: var(--surface-2);
+    color: var(--foreground);
+  }
+
+  .subgroup-name {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .subgroup-count {
+    margin-left: auto;
+    font-family: var(--font-mono);
+    font-size: 10px;
+    opacity: 0.7;
+  }
+
+  .icon-btn.is-favorite,
+  .row-icon :global(.star-filled) {
+    color: var(--accent);
+  }
+
+  .row-icon :global(.star-filled) {
+    fill: currentColor;
   }
 
   .scroll {

@@ -380,6 +380,10 @@ function decorateMentions(html: string, refs: string[]): string {
       fragment.appendChild(document.createTextNode(value.slice(cursor, match.index)));
       const chip = document.createElement('span');
       chip.className = 'mention-ref';
+      chip.dataset.mention = name;
+      chip.setAttribute('role', 'button');
+      chip.setAttribute('tabindex', '0');
+      chip.title = `Clique para espiar ${name}`;
       chip.textContent = `@${name}`;
       fragment.appendChild(chip);
       cursor = match.index + name.length + 1;

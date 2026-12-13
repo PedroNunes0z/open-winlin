@@ -2,6 +2,8 @@ export interface Prompt {
   id: string;
   name: string;
   content: string;
+  favorite?: boolean;
+  group?: string;
   createdAt: string;
   updatedAt: string;
 }
@@ -106,11 +108,18 @@ export interface Project {
   activeNoteId: string | null;
 }
 
+export interface CustomSelectionAction {
+  id: string;
+  label: string;
+  instruction: string;
+}
+
 export interface AiSettings {
   enabled: boolean;
   when: 'pause' | 'typing' | 'manual';
   size: 'auto' | 'short' | 'medium' | 'long';
   model: string;
+  customActions: CustomSelectionAction[];
 }
 
 export interface Workspace {
@@ -122,6 +131,7 @@ export interface Workspace {
   activeProjectId: string;
   activePromptId: string;
   openTabs: string[];
+  pinnedTabs: string[];
   projects: Project[];
   backup: { lastAt: string; fileName: string };
 }

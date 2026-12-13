@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { Download, ExternalLink, KeyRound, RefreshCw, Upload } from '@lucide/svelte';
+  import { Download, ExternalLink, KeyRound, Plus, RefreshCw, Trash2, Upload } from '@lucide/svelte';
   import { ai } from '$lib/ai-state.svelte';
   import { importBackup, saveBackup } from '$lib/backup';
   import { openExternal, openTextFile } from '$lib/native';
@@ -55,6 +55,17 @@
     await updates.check();
     if (updates.error) store.notify('Não foi possível verificar atualizações.', 'error');
     else if (!updates.available) store.notify('Você já está na versão mais recente.');
+  }
+
+  let customLabel = $state('');
+  let customInstruction = $state('');
+
+  function addCustomAction() {
+    if (!customLabel.trim() || !customInstruction.trim()) return;
+    store.addCustomAction(customLabel, customInstruction);
+    customLabel = '';
+    customInstruction = '';
+    store.notify('Comando personalizado adicionado.');
   }
 
   async function installUpdate() {
@@ -168,6 +179,61 @@
         <ExternalLink size={12} strokeWidth={1.7} /> Instalar o Ollama
       </button>
       <span class="hint">Depois rode <code>ollama pull {store.data.ai.model}</code> no terminal.</span>
+    </div>
+
+    <div class="custom-actions">
+      <span class="line-label">Comandos personalizados da barra de seleção</span>
+      <p class="hint">
+        Aparecem ao lado de <em>Reduzir</em>, <em>Aumentar</em> e <em>Gramática</em> quando você seleciona um trecho.
+      </p>
+      {#if store.data.ai.customActions.length > 0}
+        <ul class="custom-list">
+          {#each store.data.ai.customActions as action (action.id)}
+            <li class="custom-item">
+              <div class="custom-info">
+                <strong>{action.label}</strong>
+                <span>{action.instruction}</span>
+              </div>
+              <button
+                type="button"
+                class="custom-remove"
+                title={`Remover ${action.label}`}
+                aria-label={`Remover ${action.label}`}
+                onclick={() => store.removeCustomAction(action.id)}
+              >
+                <Trash2 size={12} strokeWidth={1.8} />
+              </button>
+            </li>
+          {/each}
+        </ul>
+      {/if}
+      <form
+        class="custom-form"
+        onsubmit={(event) => {
+          event.preventDefault();
+          addCustomAction();
+        }}
+      >
+        <input
+          class="field"
+          placeholder="Nome (ex.: Traduzir p/ inglês)"
+          bind:value={customLabel}
+          maxlength="32"
+        />
+        <input
+          class="field"
+          placeholder="Instrução (ex.: Traduza o texto para inglês natural.)"
+          bind:value={customInstruction}
+        />
+        <Button
+          type="submit"
+          size="sm"
+          variant="outline"
+          disabled={!customLabel.trim() || !customInstruction.trim()}
+        >
+          <Plus size={12} strokeWidth={2} /> Adicionar comando
+        </Button>
+      </form>
     </div>
   </section>
 
@@ -411,6 +477,79 @@
     color: var(--accent);
   }
 
+  .custom-actions {
+    margin-top: 16px;
+    padding-top: 14px;
+    border-top: 1px solid var(--border);
+  }
+
+  .custom-actions .line-label {
+    display: block;
+    margin-bottom: 4px;
+  }
+
+  .custom-list {
+    list-style: none;
+    margin: 0 0 10px;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+
+  .custom-item {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+    padding: 7px 9px;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    background: var(--surface-2);
+  }
+
+  .custom-info {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+
+  .custom-info strong {
+    font-size: 12px;
+    font-weight: 500;
+    color: var(--foreground);
+  }
+
+  .custom-info span {
+    font-size: 11px;
+    color: var(--muted-foreground);
+    line-height: 1.4;
+    word-break: break-word;
+  }
+
+  .custom-remove {
+    display: grid;
+    place-items: center;
+    width: 22px;
+    height: 22px;
+    border-radius: 4px;
+    color: var(--muted-foreground);
+    flex: none;
+  }
+
+  .custom-remove:hover {
+    background: var(--muted);
+    color: var(--danger);
+  }
+
+  .custom-form {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    align-items: flex-start;
+  }
+
   .link:hover {
     text-decoration: underline;
     text-underline-offset: 2px;
@@ -430,6 +569,83 @@
 
   .refresh-icon[data-busy='true'] {
     animation: spin 1s linear infinite;
+  }
+
+  .custom-actions {
+    margin-top: 16px;
+    padding-top: 14px;
+    border-top: 1px solid var(--border);
+  }
+
+  .custom-actions .line-label {
+    display: block;
+    margin-bottom: 4px;
+  }
+
+  .custom-list {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    margin: 0 0 10px;
+    padding: 0;
+    list-style: none;
+  }
+
+  .custom-item {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+    padding: 7px 9px;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    background: var(--surface-2);
+  }
+
+  .custom-info {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+
+  .custom-info strong {
+    font-size: 12px;
+    font-weight: 500;
+    color: var(--foreground);
+  }
+
+  .custom-info span {
+    font-size: 11px;
+    color: var(--muted-foreground);
+    line-height: 1.4;
+    word-break: break-word;
+  }
+
+  .custom-remove {
+    display: grid;
+    place-items: center;
+    width: 22px;
+    height: 22px;
+    border-radius: 4px;
+    color: var(--muted-foreground);
+    flex: none;
+  }
+
+  .custom-remove:hover {
+    background: var(--muted);
+    color: var(--danger);
+  }
+
+  .custom-form {
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+    align-items: flex-start;
+  }
+
+  .custom-form .field {
+    width: 100%;
   }
 
   @keyframes spin {

@@ -148,6 +148,39 @@ export function countWords(text: string): number {
   return trimmed ? trimmed.split(/\s+/).length : 0;
 }
 
+/** Estimativa leve de tokens (~4 caracteres ou ~0,75 palavra por token). */
+export function estimateTokens(text: string): number {
+  const trimmed = text.trim();
+  if (!trimmed) return 0;
+  const words = countWords(trimmed);
+  return Math.max(1, Math.round((words * 1.3 + trimmed.length / 4) / 2));
+}
+
+const TEMPLATE_VAR_RE = /\{\{\s*([^{}\n]+?)\s*\}\}/g;
+
+/** Lista única, na ordem de aparição, das variáveis `{{variavel}}` no texto. */
+export function extractTemplateVariables(text: string): string[] {
+  const seen = new Set<string>();
+  const vars: string[] = [];
+  TEMPLATE_VAR_RE.lastIndex = 0;
+  for (let match = TEMPLATE_VAR_RE.exec(text); match; match = TEMPLATE_VAR_RE.exec(text)) {
+    const name = match[1].trim();
+    if (!name || seen.has(name)) continue;
+    seen.add(name);
+    vars.push(name);
+  }
+  return vars;
+}
+
+/** Substitui `{{variavel}}` pelos valores informados (mantém o marcador se vazio). */
+export function fillTemplateVariables(text: string, values: Record<string, string>): string {
+  return text.replace(TEMPLATE_VAR_RE, (match, raw: string) => {
+    const name = raw.trim();
+    const value = values[name];
+    return value !== undefined && value !== '' ? value : match;
+  });
+}
+
 /** Nome de download: mantém a extensão reconhecida e limpa o resto. */
 export function slugFileName(name: string): string {
   const trimmed = name.trim();

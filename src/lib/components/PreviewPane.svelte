@@ -22,8 +22,10 @@
     type FileKind,
   } from '$lib/formats';
   import { buildMarkdownHtml, printMarkdownPdf } from '$lib/export';
+  import { copyActivePrompt } from '$lib/copy';
   import { extractMarkdownHeadings, renderMarkdown, type MarkdownHeading } from '$lib/markdown';
   import { editor } from '$lib/editor.svelte';
+  import { modals } from '$lib/modals.svelte';
   import { saveTextAs } from '$lib/native';
   import { store } from '$lib/workspace.svelte';
   import FileKindBadge from './FileKindBadge.svelte';
@@ -47,6 +49,8 @@
   let timer: ReturnType<typeof setTimeout> | null = null;
 
   let docEl = $state<HTMLDivElement | null>(null);
+  let scrollEl = $state<HTMLDivElement | null>(null);
+  let ignoreScrollUntil = 0;
   let outlineOpen = $state(true);
   let exporting = $state(false);
 
@@ -91,6 +95,25 @@
     }
   });
 
+  $effect(() => {
+    const signal = editor.scrollSignal;
+    if (signal.seq === 0 || signal.source !== 'editor') return;
+    const container = scrollEl;
+    if (!container) return;
+    const max = container.scrollHeight - container.clientHeight;
+    if (max <= 0) return;
+    ignoreScrollUntil = Date.now() + 120;
+    container.scrollTop = signal.ratio * max;
+  });
+
+  function onPreviewScroll(event: Event) {
+    if (Date.now() < ignoreScrollUntil) return;
+    const container = event.currentTarget as HTMLDivElement;
+    const max = container.scrollHeight - container.clientHeight;
+    if (max <= 0) return;
+    editor.emitScroll('preview', container.scrollTop / max);
+  }
+
   onDestroy(() => {
     if (timer) clearTimeout(timer);
   });
@@ -119,17 +142,16 @@
   }
 
   async function copyContent(): Promise<void> {
-    if (!prompt) return;
-    const value = kind === 'md' || kind === 'txt' ? store.resolveMentions(prompt.content) : prompt.content;
-    try {
-      await navigator.clipboard.writeText(value);
-      flashCopied();
-    } catch {
-      store.notify('O navegador não liberou a área de transferência.', 'error');
-    }
+    await copyActivePrompt(flashCopied);
   }
 
   async function onClick(event: MouseEvent) {
+    const mentionEl = (event.target as HTMLElement).closest<HTMLElement>('.mention-ref[data-mention]');
+    if (mentionEl?.dataset.mention) {
+      event.preventDefault();
+      modals.mentionPreview = { name: mentionEl.dataset.mention };
+      return;
+    }
     const box = (event.target as HTMLElement).closest<HTMLInputElement>(
       'input[type="checkbox"][data-task-line]',
     );
@@ -391,14 +413,14 @@
               </ul>
             </nav>
           {/if}
-          <div class="reading" use:copyCodes>
+          <div class="reading" bind:this={scrollEl} onscroll={onPreviewScroll} use:copyCodes>
             <div class="doc" bind:this={docEl}>
               {@html html}
             </div>
           </div>
         </div>
       {:else if kind === 'txt'}
-        <div class="reading reading--plain">
+        <div class="reading reading--plain" bind:this={scrollEl} onscroll={onPreviewScroll}>
           {#if content}
             <pre class="plain-text">{content}</pre>
           {:else}
@@ -408,7 +430,7 @@
           {/if}
         </div>
       {:else if mode === 'code'}
-        <div class="code-scroll">
+        <div class="code-scroll" bind:this={scrollEl} onscroll={onPreviewScroll}>
           <CodeView code={content} language={info.language} />
         </div>
       {:else if kind === 'csv'}

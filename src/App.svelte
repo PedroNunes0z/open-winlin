@@ -3,6 +3,7 @@
   import { X } from '@lucide/svelte';
   import { ai } from '$lib/ai-state.svelte';
   import { importBackup as restoreBackup, saveBackup } from '$lib/backup';
+  import { copyActivePrompt } from '$lib/copy';
   import { editor } from '$lib/editor.svelte';
   import { fileKind } from '$lib/formats';
   import { modals } from '$lib/modals.svelte';
@@ -45,16 +46,7 @@
   }
 
   async function copyContent() {
-    const prompt = store.prompt;
-    if (!prompt) return;
-    const kind = fileKind(prompt.name);
-    const value = kind === 'md' || kind === 'txt' ? store.resolveMentions(prompt.content) : prompt.content;
-    try {
-      await navigator.clipboard.writeText(value);
-      store.notify('Conteúdo copiado.');
-    } catch {
-      store.notify('Não foi possível copiar.', 'error');
-    }
+    await copyActivePrompt();
   }
 
   /** Carrega o workspace e as chaves, migra as chaves antigas e solta a IA. */
@@ -104,6 +96,26 @@
       if (mod && event.shiftKey && key === 'c') {
         event.preventDefault();
         void copyContent();
+        return;
+      }
+      if (mod && event.shiftKey && key === 't') {
+        event.preventDefault();
+        store.reopenClosedTab();
+        return;
+      }
+      if (event.ctrlKey && !event.metaKey && !event.altKey && event.key === 'Tab') {
+        event.preventDefault();
+        store.cycleTab(event.shiftKey ? -1 : 1);
+        return;
+      }
+      if (mod && event.shiftKey && key === 't') {
+        event.preventDefault();
+        store.reopenClosedTab();
+        return;
+      }
+      if (event.ctrlKey && event.key === 'Tab') {
+        event.preventDefault();
+        store.cycleTab(event.shiftKey ? -1 : 1);
         return;
       }
       const formatable = store.prompt ? fileKind(store.prompt.name) === 'md' : false;

@@ -173,10 +173,11 @@ export function createSeedWorkspace(): Workspace {
     theme: 'light',
     accent: 'verde',
     wordSuggestions: true,
-    ai: { enabled: false, when: 'pause', size: 'auto', model: 'qwen2.5-coder:1.5b' },
+    ai: { enabled: false, when: 'pause', size: 'auto', model: 'qwen2.5-coder:1.5b', customActions: [] },
     activeProjectId: project.id,
     activePromptId: project.prompts[0].id,
     openTabs: project.prompts.map((p) => p.id),
+    pinnedTabs: [],
     projects: [project],
     backup: { lastAt: '', fileName: '' },
   };

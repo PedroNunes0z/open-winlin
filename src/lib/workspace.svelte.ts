@@ -59,6 +59,11 @@ function readAsBase64(file: File): Promise<string> {
   });
 }
 
+export type MentionTarget =
+  | { kind: 'prompt'; prompt: Prompt }
+  | { kind: 'attachment'; attachment: Attachment }
+  | { kind: 'file'; name: string; path: string };
+
 class WorkspaceStore {
   data = $state<Workspace>(createSeedWorkspace());
   loaded = $state(false);
@@ -72,6 +77,7 @@ class WorkspaceStore {
   previewVisible = $state(true);
   split = $state(52);
   toasts = $state<Toast[]>([]);
+  closedTabs = $state<string[]>([]);
 
   #saveTimer: ReturnType<typeof setTimeout> | null = null;
   #toastId = 0;
@@ -97,6 +103,19 @@ class WorkspaceStore {
     return this.data.openTabs
       .map((id) => lookup.get(id))
       .filter((prompt): prompt is Prompt => Boolean(prompt));
+  }
+
+  get projectGroups(): string[] {
+    const groups = new Set<string>();
+    for (const prompt of this.project.prompts) {
+      const group = prompt.group?.trim();
+      if (group) groups.add(group);
+    }
+    return [...groups].sort((a, b) => a.localeCompare(b, 'pt-BR'));
+  }
+
+  isTabPinned(id: string): boolean {
+    return this.data.pinnedTabs.includes(id);
   }
 
   get activeAttachment(): Attachment | undefined {
@@ -479,14 +498,55 @@ class WorkspaceStore {
     });
   }
 
+  /** Localiza o alvo de uma @referência para prévia rápida sem sair do app. */
+  resolveMentionTarget(rawName: string): MentionTarget | null {
+    const clean = rawName.replace(/^@/, '').replace(/[.,;:!?]+$/, '').trim();
+    if (!clean) return null;
+    const key = clean.toLowerCase();
+    const project = this.project;
+
+    const prompt = project.prompts.find((item) => item.name.toLowerCase() === key);
+    if (prompt) return { kind: 'prompt', prompt };
+
+    const attachment = project.attachments.find((item) => item.name.toLowerCase() === key);
+    if (attachment) return { kind: 'attachment', attachment };
+
+    const folders = project.folders;
+    if (folders.length === 1) {
+      const match = folders[0].files.find((file) => file.toLowerCase() === key);
+      if (match) return { kind: 'file', name: match, path: joinPath(folders[0].path, match) };
+    } else if (folders.length > 1) {
+      const labels = folderLabels(folders);
+      for (let index = 0; index < folders.length; index += 1) {
+        const folder = folders[index];
+        const prefix = labels[index];
+        for (const file of folder.files) {
+          const prefixed = `${prefix}/${file}`;
+          if (prefixed.toLowerCase() === key) {
+            return { kind: 'file', name: prefixed, path: joinPath(folder.path, file) };
+          }
+        }
+      }
+      for (let index = 0; index < folders.length; index += 1) {
+        const folder = folders[index];
+        const match = folder.files.find((file) => file.toLowerCase() === key);
+        if (match) return { kind: 'file', name: match, path: joinPath(folder.path, match) };
+      }
+    }
+
+    return null;
+  }
+
   /* ---------------- prompts ---------------- */
 
-  createPrompt(name = '', kind: FileKind = 'md'): void {
+  createPrompt(name = '', kind: FileKind = 'md', group = ''): void {
     const fileName = ensureFileName(name, kind);
     const prompt: Prompt = {
       id: uid('doc'),
       name: fileName,
       content: starterFor(fileKind(fileName)),
+      favorite: false,
+      group: group.trim(),
       createdAt: nowIso(),
       updatedAt: nowIso(),
     };
@@ -496,19 +556,130 @@ class WorkspaceStore {
     this.notify(`"${fileName}" criado.`);
   }
 
+  duplicatePrompt(id: string): void {
+    const source = this.project.prompts.find((item) => item.id === id);
+    if (!source) return;
+    const ext = extensionOf(source.name) || 'md';
+    const base = stripFileExtension(source.name) || source.name;
+    const existing = new Set(this.project.prompts.map((item) => item.name.toLowerCase()));
+    let candidate = `${base} (cópia).${ext}`;
+    let count = 2;
+    while (existing.has(candidate.toLowerCase())) {
+      candidate = `${base} (cópia ${count}).${ext}`;
+      count += 1;
+    }
+    const copy: Prompt = {
+      id: uid('doc'),
+      name: candidate,
+      content: source.content,
+      favorite: false,
+      group: source.group ?? '',
+      createdAt: nowIso(),
+      updatedAt: nowIso(),
+    };
+    const index = this.project.prompts.findIndex((item) => item.id === id);
+    this.project.prompts.splice(index + 1, 0, copy);
+    this.openPrompt(copy.id);
+    this.save();
+    this.notify(`"${candidate}" duplicado.`);
+  }
+
+  toggleFavoritePrompt(id: string): void {
+    const prompt = this.project.prompts.find((item) => item.id === id);
+    if (!prompt) return;
+    prompt.favorite = !prompt.favorite;
+    this.save();
+  }
+
+  setPromptGroup(id: string, group: string): void {
+    const prompt = this.project.prompts.find((item) => item.id === id);
+    if (!prompt) return;
+    prompt.group = group.trim();
+    prompt.updatedAt = nowIso();
+    this.save();
+  }
+
+  addCustomAction(label: string, instruction: string): void {
+    const cleanLabel = label.trim();
+    const cleanInstruction = instruction.trim();
+    if (!cleanLabel || !cleanInstruction) return;
+    this.data.ai.customActions.push({
+      id: uid('act'),
+      label: cleanLabel,
+      instruction: cleanInstruction,
+    });
+    this.save();
+  }
+
+  removeCustomAction(id: string): void {
+    this.data.ai.customActions = this.data.ai.customActions.filter((item) => item.id !== id);
+    this.save();
+  }
+
+  #recordClosedTabs(ids: string[]): void {
+    if (ids.length === 0) return;
+    const next = this.closedTabs.filter((item) => !ids.includes(item));
+    next.push(...ids);
+    this.closedTabs = next.slice(-30);
+  }
+
   openPrompt(id: string): void {
     const prompt = this.project.prompts.find((item) => item.id === id);
     if (!prompt) return;
     if (!this.data.openTabs.includes(id)) this.data.openTabs.push(id);
+    this.closedTabs = this.closedTabs.filter((item) => item !== id);
     this.data.activePromptId = id;
     this.view = 'editor';
     this.activeAttachmentId = null;
     this.save();
   }
 
-  closeTab(id: string): void {
+  togglePinTab(id: string): void {
+    if (!this.data.openTabs.includes(id)) return;
+    const pinned = this.isTabPinned(id);
+    if (pinned) {
+      this.data.pinnedTabs = this.data.pinnedTabs.filter((tabId) => tabId !== id);
+    } else {
+      this.data.pinnedTabs = [...this.data.pinnedTabs, id];
+    }
+    /* Mantém as abas fixadas agrupadas no início da barra. */
+    const pinnedSet = new Set(this.data.pinnedTabs);
+    const visible = this.tabs.map((tab) => tab.id);
+    const pinnedVisible = visible.filter((tabId) => pinnedSet.has(tabId));
+    const regularVisible = visible.filter((tabId) => !pinnedSet.has(tabId));
+    this.data.openTabs = [...pinnedVisible, ...regularVisible];
+    this.save();
+  }
+
+  reopenClosedTab(): void {
+    const existing = new Set(this.project.prompts.map((item) => item.id));
+    const open = new Set(this.data.openTabs);
+    while (this.closedTabs.length > 0) {
+      const id = this.closedTabs.pop()!;
+      if (existing.has(id) && !open.has(id)) {
+        this.openPrompt(id);
+        return;
+      }
+    }
+    this.notify('Nenhuma aba fechada para reabrir.');
+  }
+
+  cycleTab(delta: 1 | -1): void {
+    const visible = this.tabs;
+    if (visible.length <= 1) return;
+    const current = visible.findIndex((tab) => tab.id === this.data.activePromptId);
+    const start = current === -1 ? 0 : current;
+    const next = visible[(start + delta + visible.length) % visible.length];
+    if (next) this.openPrompt(next.id);
+  }
+
+  closeTab(id: string, force = false): void {
+    if (!force && this.isTabPinned(id)) return;
     const index = this.data.openTabs.indexOf(id);
+    if (index === -1) return;
+    this.#recordClosedTabs([id]);
     this.data.openTabs = this.data.openTabs.filter((tabId) => tabId !== id);
+    this.data.pinnedTabs = this.data.pinnedTabs.filter((tabId) => tabId !== id);
     if (this.data.activePromptId === id) {
       const next = this.data.openTabs[Math.min(index, this.data.openTabs.length - 1)];
       // Sem abas abertas o editor fica livre: a tela de atalhos assume.
@@ -521,8 +692,12 @@ class WorkspaceStore {
   closeOtherTabs(id: string): void {
     const visible = this.tabs.map((tab) => tab.id);
     if (!visible.includes(id)) return;
-    this.data.openTabs = [id];
-    if (this.data.activePromptId !== id) {
+    const kept = visible.filter((tabId) => tabId === id || this.isTabPinned(tabId));
+    const closed = visible.filter((tabId) => !kept.includes(tabId));
+    if (closed.length === 0) return;
+    this.#recordClosedTabs(closed);
+    this.data.openTabs = kept;
+    if (!kept.includes(this.data.activePromptId)) {
       this.data.activePromptId = id;
       this.view = 'editor';
     }
@@ -530,10 +705,17 @@ class WorkspaceStore {
   }
 
   closeAllTabs(): void {
-    if (this.data.openTabs.length === 0) return;
-    this.data.openTabs = [];
-    this.data.activePromptId = '';
-    this.view = 'editor';
+    const visible = this.tabs.map((tab) => tab.id);
+    if (visible.length === 0) return;
+    const kept = visible.filter((tabId) => this.isTabPinned(tabId));
+    const closed = visible.filter((tabId) => !kept.includes(tabId));
+    if (closed.length === 0) return;
+    this.#recordClosedTabs(closed);
+    this.data.openTabs = kept;
+    if (!kept.includes(this.data.activePromptId)) {
+      this.data.activePromptId = kept[0] ?? '';
+      this.view = 'editor';
+    }
     this.save();
   }
 
@@ -541,7 +723,10 @@ class WorkspaceStore {
     const visible = this.tabs.map((tab) => tab.id);
     const index = visible.indexOf(id);
     if (index === -1 || index === visible.length - 1) return;
-    const kept = visible.slice(0, index + 1);
+    const kept = visible.filter((tabId, i) => i <= index || this.isTabPinned(tabId));
+    const closed = visible.filter((tabId) => !kept.includes(tabId));
+    if (closed.length === 0) return;
+    this.#recordClosedTabs(closed);
     this.data.openTabs = kept;
     if (!kept.includes(this.data.activePromptId)) {
       this.data.activePromptId = kept[kept.length - 1] ?? '';
@@ -554,7 +739,10 @@ class WorkspaceStore {
     const visible = this.tabs.map((tab) => tab.id);
     const index = visible.indexOf(id);
     if (index <= 0) return;
-    const kept = visible.slice(index);
+    const kept = visible.filter((tabId, i) => i >= index || this.isTabPinned(tabId));
+    const closed = visible.filter((tabId) => !kept.includes(tabId));
+    if (closed.length === 0) return;
+    this.#recordClosedTabs(closed);
     this.data.openTabs = kept;
     if (!kept.includes(this.data.activePromptId)) {
       this.data.activePromptId = kept[0] ?? '';
@@ -596,6 +784,8 @@ class WorkspaceStore {
   deletePrompt(id: string): void {
     this.project.prompts = this.project.prompts.filter((prompt) => prompt.id !== id);
     this.data.openTabs = this.data.openTabs.filter((tabId) => tabId !== id);
+    this.data.pinnedTabs = this.data.pinnedTabs.filter((tabId) => tabId !== id);
+    this.closedTabs = this.closedTabs.filter((tabId) => tabId !== id);
     if (this.data.activePromptId === id) {
       this.data.activePromptId = this.data.openTabs[0] ?? '';
     }

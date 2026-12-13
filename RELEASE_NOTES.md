@@ -1,15 +1,17 @@
-**Abas mais ágeis, múltiplas pastas de referência e pré-formatação no editor**
+**Rolagem sincronizada, variáveis de prompt, prévia rápida de `@referências`, organização na lateral e ações próprias da IA**
 
-### Abas
+### Editor e prévia
 
-- **Menu de clique direito nas abas**: feche outras abas, feche à esquerda, feche à direita ou feche todas de uma vez.
-- **Reordenação por arraste**: arraste qualquer aba na barra superior para mudar a ordem; a organização fica salva no workspace.
+- **Rolagem sincronizada (Editor ↔ Prévia)**: ao rolar documentos longos no editor, a prévia acompanha a posição automaticamente (e vice-versa).
+- **Prévia rápida de `@referências`**: clique em uma `@referência` na prévia ou use `Ctrl+Clique` no editor para espiar o conteúdo de arquivos do projeto, anexos ou pastas de referência sem sair do app.
+- **Variáveis de prompt (`{{variavel}}`)**: ao copiar um prompt com marcadores como `{{tema}}` ou `{{tom}}`, um formulário rápido abre para preencher os valores antes de copiar.
+- **Contador estimado de tokens**: exibido na barra de status ao lado de palavras e caracteres.
 
-### Projetos e referências
+### Abas e organização
 
-- **Múltiplas pastas de referência**: adicione quantas pastas quiser ao projeto, com atualização e remoção individuais na barra lateral. Quando há mais de uma pasta, os arquivos aparecem prefixados no `@` para evitar conflitos e continuam sendo resolvidos para o caminho completo ao copiar.
+- **Mais atalhos de abas**: feche abas com o clique do meio do mouse, reabra a última aba fechada com `Ctrl+Shift+T`, alterne entre abas com `Ctrl+Tab` / `Ctrl+Shift+Tab` e fixe abas pelo menu de clique direito.
+- **Favoritos, grupos e duplicação na barra lateral**: fixe arquivos nos favoritos, organize-os em grupos recolhíveis por projeto e duplique arquivos em um clique.
 
-### Editor e configurações
+### IA local
 
-- **Pré-formatação de Markdown no editor**: títulos, ênfase, código, links, listas e citações ganham destaque visual enquanto você digita, mantendo os marcadores visíveis.
-- **Sugestões de palavras frequentes opcionais**: nova opção na seção **Editor** das Configurações para ligar ou desligar o popup de palavras frequentes.
+- **Comandos personalizados na barra de seleção**: cadastre ações próprias nas Configurações (ex.: traduzir para inglês ou transformar em tópicos) para aparecerem ao lado de Reduzir, Aumentar e Gramática.

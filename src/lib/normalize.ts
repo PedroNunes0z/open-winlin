@@ -68,10 +68,22 @@ export function normalizeWorkspace(raw: unknown): Workspace {
       when: ['pause', 'typing', 'manual'].includes(input.ai?.when) ? input.ai.when : 'pause',
       size: ['auto', 'short', 'medium', 'long'].includes(input.ai?.size) ? input.ai.size : 'auto',
       model: asString(input.ai?.model, seed.ai.model) || seed.ai.model,
+      customActions: Array.isArray(input.ai?.customActions)
+        ? input.ai.customActions
+            .map((action: any) => ({
+              id: asString(action?.id) || uid('act'),
+              label: asString(action?.label).trim(),
+              instruction: asString(action?.instruction).trim(),
+            }))
+            .filter((action: { label: string; instruction: string }) => action.label && action.instruction)
+        : [],
     },
     activeProjectId: asString(input.activeProjectId),
     activePromptId: asString(input.activePromptId),
     openTabs: Array.isArray(input.openTabs) ? input.openTabs.filter((id: unknown) => typeof id === 'string') : [],
+    pinnedTabs: Array.isArray(input.pinnedTabs)
+      ? input.pinnedTabs.filter((id: unknown) => typeof id === 'string')
+      : [],
     projects: [],
     backup: {
       lastAt: asString(input.drive?.lastBackupAt) || asString(input.backup?.lastAt),
@@ -84,6 +96,8 @@ export function normalizeWorkspace(raw: unknown): Workspace {
       id: asString(prompt.id) || uid('doc'),
       name: asString(prompt.name, 'Sem título.md'),
       content: asString(prompt.content),
+      favorite: Boolean(prompt.favorite),
+      group: asString(prompt.group).trim(),
       createdAt: asString(prompt.createdAt, nowIso()),
       updatedAt: asString(prompt.updatedAt, nowIso()),
     }));

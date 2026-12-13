@@ -17,12 +17,14 @@
     PanelLeft,
     PanelLeftClose,
     Paperclip,
+    Pin,
     Plus,
     Quote,
     Sparkles,
     X,
   } from '@lucide/svelte';
   import { clickOutside } from '$lib/actions';
+  import { copyActivePrompt } from '$lib/copy';
   import { editor, type FormatKind } from '$lib/editor.svelte';
   import { fileKind, fileKindInfo, stripFileExtension, type FileKind } from '$lib/formats';
   import { modals } from '$lib/modals.svelte';
@@ -47,9 +49,20 @@
 
   const recentPrompts = $derived(store.recentPrompts.slice(0, 6));
   const tabMenuIndex = $derived(tabMenu ? store.tabs.findIndex((tab) => tab.id === tabMenu!.tabId) : -1);
-  const tabMenuHasOthers = $derived(store.tabs.length > 1);
-  const tabMenuHasLeft = $derived(tabMenuIndex > 0);
-  const tabMenuHasRight = $derived(tabMenuIndex >= 0 && tabMenuIndex < store.tabs.length - 1);
+  const tabMenuPinned = $derived(tabMenu ? store.isTabPinned(tabMenu.tabId) : false);
+  const tabMenuHasOthers = $derived(
+    tabMenu ? store.tabs.some((tab) => tab.id !== tabMenu!.tabId && !store.isTabPinned(tab.id)) : false,
+  );
+  const tabMenuHasLeft = $derived(
+    tabMenuIndex > 0 && store.tabs.slice(0, tabMenuIndex).some((tab) => !store.isTabPinned(tab.id)),
+  );
+  const tabMenuHasRight = $derived(
+    tabMenuIndex >= 0 &&
+      tabMenuIndex < store.tabs.length - 1 &&
+      store.tabs.slice(tabMenuIndex + 1).some((tab) => !store.isTabPinned(tab.id)),
+  );
+  const tabMenuHasCloseable = $derived(store.tabs.some((tab) => !store.isTabPinned(tab.id)));
+  const hasClosedTabs = $derived(store.closedTabs.length > 0);
   const prompt = $derived(store.prompt);
   const kind = $derived<FileKind>(prompt ? fileKind(prompt.name) : 'txt');
   const info = $derived(fileKindInfo(kind));
@@ -94,14 +107,7 @@
   }
 
   async function copyContent() {
-    const content = store.prompt?.content ?? '';
-    const value = textTools ? store.resolveMentions(content) : content;
-    try {
-      await navigator.clipboard.writeText(value);
-      store.notify('Conteúdo copiado.');
-    } catch {
-      store.notify('Não foi possível copiar.', 'error');
-    }
+    await copyActivePrompt();
   }
 
   async function download() {
@@ -151,21 +157,33 @@
 
   function openTabMenu(event: MouseEvent, tabId: string) {
     event.preventDefault();
-    const menuWidth = 196;
-    const menuHeight = 164;
+    const menuWidth = 208;
+    const menuHeight = 232;
     const x = Math.max(8, Math.min(event.clientX, window.innerWidth - menuWidth - 8));
     const y = Math.max(8, Math.min(event.clientY, window.innerHeight - menuHeight - 8));
     tabMenu = { tabId, x, y };
   }
 
-  function runTabMenuAction(action: 'others' | 'left' | 'right' | 'all') {
+  function runTabMenuAction(action: 'pin' | 'reopen' | 'others' | 'left' | 'right' | 'all') {
     const id = tabMenu?.tabId;
     tabMenu = null;
-    if (!id && action !== 'all') return;
-    if (action === 'others' && id) store.closeOtherTabs(id);
+    if (action === 'pin' && id) store.togglePinTab(id);
+    else if (action === 'reopen') store.reopenClosedTab();
+    else if (action === 'others' && id) store.closeOtherTabs(id);
     else if (action === 'left' && id) store.closeTabsToLeft(id);
     else if (action === 'right' && id) store.closeTabsToRight(id);
     else if (action === 'all') store.closeAllTabs();
+  }
+
+  function onTabMouseDown(event: MouseEvent) {
+    /* Evita o modo de rolagem automática no clique do meio antes de fechar a aba. */
+    if (event.button === 1) event.preventDefault();
+  }
+
+  function onTabAuxClick(event: MouseEvent, tabId: string) {
+    if (event.button !== 1) return;
+    event.preventDefault();
+    store.closeTab(tabId);
   }
 
   function onTabDragStart(event: DragEvent, tabId: string) {
@@ -243,13 +261,17 @@
     <div class="tabs" role="tablist" aria-label="Arquivos abertos">
       {#each store.tabs as tab (tab.id)}
         {@const tabKind = fileKind(tab.name)}
+        {@const pinned = store.isTabPinned(tab.id)}
         <div
           class="tab"
           role="presentation"
           draggable="true"
           data-active={tab.id === store.data.activePromptId}
+          data-pinned={pinned}
           data-dragging={draggedTabId === tab.id}
           data-drop={dropTarget?.id === tab.id ? dropTarget.side : undefined}
+          onmousedown={onTabMouseDown}
+          onauxclick={(event) => onTabAuxClick(event, tab.id)}
           oncontextmenu={(event) => openTabMenu(event, tab.id)}
           ondragstart={(event) => onTabDragStart(event, tab.id)}
           ondragover={(event) => onTabDragOver(event, tab.id)}
@@ -263,20 +285,33 @@
             role="tab"
             aria-selected={tab.id === store.data.activePromptId}
             onclick={() => store.openPrompt(tab.id)}
-            title={tab.name}
+            title={pinned ? `${tab.name} (fixada)` : tab.name}
           >
             <span class="tab-name">{stripFileExtension(tab.name) || tab.name}</span>
             <FileKindBadge kind={tabKind} />
           </button>
-          <button
-            type="button"
-            class="tab-close"
-            draggable="false"
-            aria-label={`Fechar ${tab.name}`}
-            onclick={() => store.closeTab(tab.id)}
-          >
-            <X size={11} strokeWidth={2} />
-          </button>
+          {#if pinned}
+            <button
+              type="button"
+              class="tab-close tab-pin"
+              draggable="false"
+              title="Desafixar aba"
+              aria-label={`Desafixar ${tab.name}`}
+              onclick={() => store.togglePinTab(tab.id)}
+            >
+              <Pin size={10} strokeWidth={2} />
+            </button>
+          {:else}
+            <button
+              type="button"
+              class="tab-close"
+              draggable="false"
+              aria-label={`Fechar ${tab.name}`}
+              onclick={() => store.closeTab(tab.id)}
+            >
+              <X size={11} strokeWidth={2} />
+            </button>
+          {/if}
         </div>
       {/each}
       <button
@@ -300,6 +335,24 @@
       style:top="{tabMenu.y}px"
       use:clickOutside={() => (tabMenu = null)}
     >
+      <button
+        type="button"
+        class="tab-menu-row"
+        role="menuitem"
+        onclick={() => runTabMenuAction('pin')}
+      >
+        {tabMenuPinned ? 'Desafixar aba' : 'Fixar aba'}
+      </button>
+      <button
+        type="button"
+        class="tab-menu-row"
+        role="menuitem"
+        disabled={!hasClosedTabs}
+        onclick={() => runTabMenuAction('reopen')}
+      >
+        Reabrir aba fechada
+      </button>
+      <div class="tab-menu-sep" role="separator"></div>
       <button
         type="button"
         class="tab-menu-row"
@@ -332,6 +385,7 @@
         type="button"
         class="tab-menu-row"
         role="menuitem"
+        disabled={!tabMenuHasCloseable}
         onclick={() => runTabMenuAction('all')}
       >
         Fechar todas
@@ -639,7 +693,7 @@
     display: flex;
     flex-direction: column;
     gap: 1px;
-    width: 192px;
+    width: 212px;
     padding: 5px;
     background: var(--surface);
     border: 1px solid var(--border);
@@ -647,6 +701,11 @@
     box-shadow: var(--shadow-panel);
     z-index: 60;
     animation: pop-in 120ms ease-out;
+  }
+
+  .tab[data-pinned='true'] .tab-pin {
+    opacity: 0.78;
+    color: var(--accent);
   }
 
   .tab-menu-row {
@@ -678,6 +737,11 @@
 
   .tab[data-active='true'] {
     background: var(--surface);
+  }
+
+  .tab-pin {
+    opacity: 0.85 !important;
+    color: var(--accent) !important;
   }
 
   .tab[data-active='true']::after {

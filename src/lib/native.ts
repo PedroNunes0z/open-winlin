@@ -143,6 +143,11 @@ export async function saveTextAs(contents: string, defaultName: string): Promise
 }
 
 
+export async function readTextFile(path: string): Promise<string> {
+  if (!isTauri) throw new Error('Leitura de arquivos locais só está disponível no aplicativo desktop.');
+  return invoke<string>('read_text_file', { path });
+}
+
 export async function openTextFile(): Promise<{ path: string; contents: string } | null> {
   if (!isTauri) return null;
   const { open } = await import('@tauri-apps/plugin-dialog');

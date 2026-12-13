@@ -36,11 +36,21 @@ const TYPE_GROUP_MS = 600;
 class EditorController {
   element = $state<HTMLTextAreaElement | null>(null);
   active = $state<FormatState>(idleState());
+  scrollSignal = $state<{ source: 'editor' | 'preview'; ratio: number; seq: number }>({
+    source: 'editor',
+    ratio: 0,
+    seq: 0,
+  });
   #write: ((value: string) => void) | null = null;
   #past: Snapshot[] = [];
   #future: Snapshot[] = [];
   #current: Snapshot | null = null;
   #lastEditAt = 0;
+
+  emitScroll(source: 'editor' | 'preview', ratio: number): void {
+    const clamped = Math.max(0, Math.min(1, Number.isFinite(ratio) ? ratio : 0));
+    this.scrollSignal = { source, ratio: clamped, seq: this.scrollSignal.seq + 1 };
+  }
 
   register(element: HTMLTextAreaElement, write: (value: string) => void): void {
     this.element = element;
