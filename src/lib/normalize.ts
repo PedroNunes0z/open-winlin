@@ -5,6 +5,50 @@ import { nowIso, uid } from './utils';
 const asString = (value: unknown, fallback = ''): string =>
   typeof value === 'string' ? value : fallback;
 
+/** Rótulo curto e único para cada pasta de referência (usa o pai quando há nomes iguais). */
+export function folderLabels(folders: { path: string }[]): string[] {
+  const parts = folders.map((item) => item.path.split(/[\\/]/).filter(Boolean));
+  const bases = parts.map((segments, index) => segments[segments.length - 1] || folders[index].path);
+  const counts = new Map<string, number>();
+  for (const base of bases) {
+    const key = base.toLowerCase();
+    counts.set(key, (counts.get(key) ?? 0) + 1);
+  }
+  const used = new Map<string, number>();
+  return bases.map((base, index) => {
+    let label = base;
+    if ((counts.get(base.toLowerCase()) ?? 0) > 1) {
+      const segments = parts[index];
+      if (segments.length >= 2) {
+        label = `${segments[segments.length - 2]}/${base}`;
+      }
+    }
+    const key = label.toLowerCase();
+    const seen = used.get(key) ?? 0;
+    used.set(key, seen + 1);
+    return seen > 0 ? `${label} (${seen + 1})` : label;
+  });
+}
+
+/** Lista plana de arquivos para @referências; com várias pastas, prefixa com o nome da pasta. */
+export function flattenFolderFiles(folders: { path: string; files: string[] }[]): string[] {
+  if (folders.length === 0) return [];
+  if (folders.length === 1) return [...folders[0].files];
+  const labels = folderLabels(folders);
+  const out: string[] = [];
+  folders.forEach((folder, index) => {
+    const prefix = labels[index];
+    for (const file of folder.files) out.push(`${prefix}/${file}`);
+  });
+  return out;
+}
+
+/** Normaliza o caminho para detectar pastas duplicadas (ignora barra final e caixa no Windows). */
+export function folderKey(path: string): string {
+  const trimmed = path.trim().replace(/[\\/]+$/, '');
+  return trimmed.includes('\\') ? trimmed.toLowerCase() : trimmed;
+}
+
 /** Aceita o workspace novo (v2) e também os backups antigos (v1) do app em navegador. */
 export function normalizeWorkspace(raw: unknown): Workspace {
   if (!raw || typeof raw !== 'object') return createSeedWorkspace();
@@ -18,6 +62,7 @@ export function normalizeWorkspace(raw: unknown): Workspace {
     accent: ['verde', 'azul', 'roxo', 'turquesa', 'ambar', 'rosa'].includes(input.accent)
       ? input.accent
       : 'verde',
+    wordSuggestions: typeof input.wordSuggestions === 'boolean' ? input.wordSuggestions : true,
     ai: {
       enabled: Boolean(input.ai?.enabled),
       when: ['pause', 'typing', 'manual'].includes(input.ai?.when) ? input.ai.when : 'pause',
@@ -71,13 +116,36 @@ export function normalizeWorkspace(raw: unknown): Workspace {
       createdAt: asString(task.createdAt, nowIso()),
     }));
 
+    const legacyFolder = asString(project.folder).trim();
+    const legacyFiles = Array.isArray(project.files)
+      ? project.files.filter((file: unknown) => typeof file === 'string')
+      : [];
+    const seenFolders = new Set<string>();
+    const folders: { path: string; files: string[] }[] = [];
+    if (Array.isArray(project.folders)) {
+      for (const entry of project.folders) {
+        const path = asString(entry?.path).trim();
+        if (!path) continue;
+        const key = folderKey(path);
+        if (seenFolders.has(key)) continue;
+        seenFolders.add(key);
+        const files = Array.isArray(entry?.files)
+          ? entry.files.filter((file: unknown) => typeof file === 'string')
+          : [];
+        folders.push({ path, files });
+      }
+    } else if (legacyFolder) {
+      folders.push({ path: legacyFolder, files: legacyFiles });
+    }
+
     workspace.projects.push({
       id: asString(project.id) || uid('proj'),
       name: asString(project.name, 'Projeto sem nome'),
       createdAt: asString(project.createdAt, nowIso()),
-      folder: asString(project.folder),
+      folders,
+      folder: folders[0]?.path ?? '',
       storagePath: asString(project.storagePath),
-      files: Array.isArray(project.files) ? project.files.filter((file: unknown) => typeof file === 'string') : [],
+      files: flattenFolderFiles(folders),
       prompts,
       attachments: (Array.isArray(project.attachments) ? project.attachments : []).map(
         (attachment: any) => ({

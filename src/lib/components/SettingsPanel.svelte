@@ -97,6 +97,25 @@
   </section>
 
   <section class="block">
+    <h3>Editor</h3>
+    <div class="line">
+      <span class="line-label">Sugestões de palavras frequentes</span>
+      <Switch
+        checked={store.data.wordSuggestions}
+        label="Sugestões de palavras frequentes"
+        onchange={(value) => {
+          store.data.wordSuggestions = value;
+          store.save();
+        }}
+      />
+    </div>
+    <p class="hint">
+      Sugere automaticamente palavras que você usa com frequência nos seus textos, aprendidas
+      localmente sem depender da IA.
+    </p>
+  </section>
+
+  <section class="block">
     <h3>Sugestões com IA</h3>
     <p class="hint">
       A IA roda no seu computador pelo Ollama. Nada do que você escreve sai daqui. As palavras

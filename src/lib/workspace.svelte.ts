@@ -7,7 +7,7 @@ import {
   stripFileExtension,
   type FileKind,
 } from './formats';
-import { normalizeWorkspace } from './normalize';
+import { flattenFolderFiles, folderKey, folderLabels, normalizeWorkspace } from './normalize';
 import { createSeedWorkspace } from './seed';
 import type {
   ApiItem,
@@ -156,7 +156,7 @@ class WorkspaceStore {
       this.loaded = true;
       await this.syncProjectFiles();
       await this.#migrateAttachments();
-      if (this.project.folder) void this.refreshFolder();
+      if (this.project.folders.length) void this.refreshFolder();
     }
   }
 
@@ -238,6 +238,7 @@ class WorkspaceStore {
       id: uid('proj'),
       name: name.trim() || 'Projeto sem nome',
       createdAt: nowIso(),
+      folders: [],
       folder: '',
       storagePath: '',
       files: [],
@@ -265,7 +266,7 @@ class WorkspaceStore {
     this.view = 'editor';
     this.activeAttachmentId = null;
     this.save();
-    if (project.folder) void this.refreshFolder();
+    if (project.folders.length) void this.refreshFolder();
   }
 
   renameProject(id: string, name: string): void {
@@ -293,25 +294,67 @@ class WorkspaceStore {
     }
   }
 
-  /* ---------------- pasta do projeto ---------------- */
+  /* ---------------- pastas de referência ---------------- */
 
-  /** Aponta o projeto para uma pasta do disco (ou esquece a atual). */
-  async setFolder(folder: string): Promise<void> {
-    this.project.folder = folder.trim();
-    this.project.files = [];
-    if (this.project.folder) await this.refreshFolder();
+  #syncProjectFolders(project: Project = this.project): void {
+    project.folder = project.folders[0]?.path ?? '';
+    project.files = flattenFolderFiles(project.folders);
+  }
+
+  /** Adiciona uma pasta do disco às referências do projeto. */
+  async addFolder(folder: string): Promise<void> {
+    const trimmed = folder.trim();
+    if (!trimmed) return;
+    const key = folderKey(trimmed);
+    if (this.project.folders.some((item) => folderKey(item.path) === key)) {
+      this.notify('Esta pasta já está nas referências.');
+      return;
+    }
+    this.project.folders.push({ path: trimmed, files: [] });
+    this.#syncProjectFolders();
+    await this.refreshFolder(trimmed);
     this.save();
   }
 
-  async refreshFolder(): Promise<void> {
-    const folder = this.project.folder;
-    if (!folder) return;
-    try {
-      this.project.files = await native.listFolderFiles(folder);
-      this.save();
-    } catch (error) {
-      console.error(error);
-      this.notify('Não foi possível ler a pasta do projeto.', 'error');
+  /** Remove uma pasta de referência do projeto. */
+  removeFolder(folder: string): void {
+    const key = folderKey(folder);
+    const next = this.project.folders.filter((item) => folderKey(item.path) !== key);
+    if (next.length === this.project.folders.length) return;
+    this.project.folders = next;
+    this.#syncProjectFolders();
+    this.save();
+  }
+
+  /** Atualiza os arquivos de uma pasta específica ou de todas as pastas de referência. */
+  async refreshFolder(targetPath?: string): Promise<void> {
+    const project = this.project;
+    const targets = targetPath
+      ? project.folders.filter((item) => folderKey(item.path) === folderKey(targetPath))
+      : project.folders;
+    if (targets.length === 0) return;
+
+    let failed = 0;
+    await Promise.all(
+      targets.map(async (item) => {
+        try {
+          item.files = await native.listFolderFiles(item.path);
+        } catch (error) {
+          console.error(error);
+          failed += 1;
+        }
+      }),
+    );
+
+    this.#syncProjectFolders(project);
+    this.save();
+    if (failed > 0) {
+      this.notify(
+        failed === 1
+          ? 'Não foi possível ler uma pasta de referência.'
+          : `Não foi possível ler ${failed} pastas de referência.`,
+        'error',
+      );
     }
   }
 
@@ -358,6 +401,7 @@ class WorkspaceStore {
             updatedAt: note.updatedAt,
           })),
           meta: {
+            folders: project.folders,
             folder: project.folder,
             files: project.files,
             board: project.board,
@@ -408,7 +452,22 @@ class WorkspaceStore {
   resolveMentions(text: string): string {
     const project = this.project;
     const lookup = new Map<string, string>();
-    for (const file of project.files) lookup.set(file.toLowerCase(), joinPath(project.folder, file));
+    const folders = project.folders;
+    if (folders.length === 1) {
+      for (const file of folders[0].files) {
+        lookup.set(file.toLowerCase(), joinPath(folders[0].path, file));
+      }
+    } else if (folders.length > 1) {
+      const labels = folderLabels(folders);
+      folders.forEach((folder, index) => {
+        const prefix = labels[index];
+        for (const file of folder.files) {
+          const full = joinPath(folder.path, file);
+          lookup.set(`${prefix}/${file}`.toLowerCase(), full);
+          if (!lookup.has(file.toLowerCase())) lookup.set(file.toLowerCase(), full);
+        }
+      });
+    }
     for (const attachment of project.attachments) {
       if (attachment.path) lookup.set(attachment.name.toLowerCase(), attachment.path);
     }
@@ -456,6 +515,67 @@ class WorkspaceStore {
       this.data.activePromptId = next ?? '';
       this.view = 'editor';
     }
+    this.save();
+  }
+
+  closeOtherTabs(id: string): void {
+    const visible = this.tabs.map((tab) => tab.id);
+    if (!visible.includes(id)) return;
+    this.data.openTabs = [id];
+    if (this.data.activePromptId !== id) {
+      this.data.activePromptId = id;
+      this.view = 'editor';
+    }
+    this.save();
+  }
+
+  closeAllTabs(): void {
+    if (this.data.openTabs.length === 0) return;
+    this.data.openTabs = [];
+    this.data.activePromptId = '';
+    this.view = 'editor';
+    this.save();
+  }
+
+  closeTabsToRight(id: string): void {
+    const visible = this.tabs.map((tab) => tab.id);
+    const index = visible.indexOf(id);
+    if (index === -1 || index === visible.length - 1) return;
+    const kept = visible.slice(0, index + 1);
+    this.data.openTabs = kept;
+    if (!kept.includes(this.data.activePromptId)) {
+      this.data.activePromptId = kept[kept.length - 1] ?? '';
+      this.view = 'editor';
+    }
+    this.save();
+  }
+
+  closeTabsToLeft(id: string): void {
+    const visible = this.tabs.map((tab) => tab.id);
+    const index = visible.indexOf(id);
+    if (index <= 0) return;
+    const kept = visible.slice(index);
+    this.data.openTabs = kept;
+    if (!kept.includes(this.data.activePromptId)) {
+      this.data.activePromptId = kept[0] ?? '';
+      this.view = 'editor';
+    }
+    this.save();
+  }
+
+  reorderTab(fromId: string, toId: string, after = false): void {
+    if (fromId === toId) return;
+    const visible = this.tabs.map((tab) => tab.id);
+    const fromIndex = visible.indexOf(fromId);
+    const targetIndex = visible.indexOf(toId);
+    if (fromIndex === -1 || targetIndex === -1) return;
+    const next = [...visible];
+    const [moved] = next.splice(fromIndex, 1);
+    const adjustedTarget = next.indexOf(toId);
+    if (adjustedTarget === -1) return;
+    next.splice(after ? adjustedTarget + 1 : adjustedTarget, 0, moved);
+    if (next.every((tabId, index) => tabId === visible[index])) return;
+    this.data.openTabs = next;
     this.save();
   }
 

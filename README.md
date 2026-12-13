@@ -37,6 +37,7 @@ O aplicativo é só para **desktop (Windows e Linux)**.
 - **Arquivos de texto** — `.md`, `.txt`, `.csv`, `.json`, `.xml` e `.yaml`, com numeração de linhas e prévia lado a lado;
 - **Prévia por formato** — Markdown renderizado (GFM, tabelas, tarefas, realce e KaTeX); CSV em tabela com ordenação, filtro, edição de células e exportação da visão; JSON/XML/YAML com validação de sintaxe, realce, árvore recolhível, formatar/minificar, consultas (JSONPath/XPath) e validação por JSON Schema ou XSD; TXT sem validação;
 - **Markdown completo** — sumário lateral clicável, tarefas que gravam `[x]`/`[ ]` no documento, diagramas Mermaid e exportação para HTML ou PDF;
+- **Pré-formatação no editor** — no Markdown, títulos, ênfase, código, links, listas e citações já aparecem com o formato enquanto você digita, sem esconder os marcadores nem trocar a prévia;
 - **Barra de formatação** — negrito, itálico, títulos (H1–H3), código (inline e em bloco), link, lista e citação nos arquivos Markdown, com atalhos; o botão acende no formato em que o cursor está e clicar de novo desfaz;
 - **Projetos e arquivos** — árvore por projeto, abas de trabalho, renomear, excluir e buscar;
 - **Anexos** — texto, imagem, PDF, áudio e vídeo (até 50 MB), além de DOCX, XLSX, EPUB e ZIP numa prévia legível; arraste, solte ou cole arquivos, com miniatura na barra lateral, e referencie por `@`;

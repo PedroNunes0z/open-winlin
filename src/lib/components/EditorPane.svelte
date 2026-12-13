@@ -23,6 +23,7 @@
     type FileKind,
     type ValidationIssue,
   } from '$lib/formats';
+  import { markdownEditTokens, type MarkdownEditKind, type MarkdownEditToken } from '$lib/markdown-edit';
   import { modals } from '$lib/modals.svelte';
   import { aiCancel, aiGenerate, aiGenerateStream, listenAiStream } from '$lib/native';
   import { store } from '$lib/workspace.svelte';
@@ -34,6 +35,7 @@
 
   let element = $state<HTMLTextAreaElement | null>(null);
   let text = $state('');
+  let composing = $state(false);
   let currentId = $state('');
   let mention = $state<{ query: string; start: number } | null>(null);
   let mentionPos = $state({ x: 20, y: 0, above: true });
@@ -85,6 +87,12 @@
   const kind = $derived<FileKind>(prompt ? fileKind(prompt.name) : 'txt');
   const info = $derived(fileKindInfo(kind));
   const textTools = $derived(kind === 'md' || kind === 'txt');
+  /* Markdown ganha a pré-formatação: o texto continua cru, mas os trechos
+     aparecem com o formato que a marcação representa. */
+  const preformat = $derived(kind === 'md' && !!prompt);
+  /* Durante a composição (teclas mortas e IME) o texto cru volta a aparecer:
+     o destaque do que ainda está sendo composto ficaria invisível. */
+  const preformatOn = $derived(preformat && !composing);
   const validation = $derived(info.structured ? validateFile(kind, text) : { ok: true, issues: [] });
   const issues = $derived(validation.issues);
   const lineCount = $derived(Math.max(1, text.split('\n').length));
@@ -107,27 +115,96 @@
   });
   const matchCount = $derived(matches.length);
   const currentMatch = $derived(matchCount ? Math.min(findIndex, matchCount - 1) : 0);
+
+  const editClasses: Record<MarkdownEditKind, string> = {
+    plain: '',
+    syntax: 'md-syntax',
+    heading: 'md-heading',
+    bold: 'md-bold',
+    italic: 'md-italic',
+    strike: 'md-strike',
+    code: 'md-code',
+    'code-block': 'md-code-block',
+    quote: 'md-quote',
+    link: 'md-link',
+    url: 'md-url',
+    list: 'md-list',
+    task: 'md-task',
+    rule: 'md-rule',
+  };
+
   /*
-   * Trechos para a camada de destaque atrás do textarea: as demais
-   * ocorrências ganham um amarelo claro e a atual, um amarelo forte. A
-   * seleção do próprio textarea perde a cor quando o foco vai para o campo
-   * de busca, então o destaque não pode depender só dela.
+   * Texto de apoio da camada que fica atrás do textarea. No Markdown ele
+   * carrega a pré-formatação inteira; nos demais formatos é só o texto
+   * transparente que sustenta o amarelo da busca.
    */
-  const findSegments = $derived.by(() => {
-    if (!findOpen || !findQuery || !matches.length) return [] as { text: string; match: boolean; current: boolean; key: number }[];
-    const segments: { text: string; match: boolean; current: boolean; key: number }[] = [];
-    let cursor = 0;
-    matches.forEach((offset, index) => {
-      if (offset > cursor) segments.push({ text: text.slice(cursor, offset), match: false, current: false, key: segments.length });
-      segments.push({
-        text: text.slice(offset, offset + findQuery.length),
-        match: true,
-        current: index === currentMatch,
-        key: segments.length,
+  const editTokens = $derived.by<MarkdownEditToken[]>(() => {
+    if (!preformat) return text ? [{ start: 0, end: text.length, text, kind: 'plain' }] : [];
+    return markdownEditTokens(text);
+  });
+
+  /*
+   * O que precisa ser pintado na camada: as ocorrências da busca em qualquer
+   * formato e, no Markdown, a seleção do textarea (lá o texto nativo fica
+   * transparente). Nos demais formatos a seleção continua sendo a nativa.
+   */
+  const paintRanges = $derived.by(() => {
+    const ranges: { start: number; end: number; cls: string }[] = [];
+    if (findOpen && findQuery && matches.length) {
+      matches.forEach((offset, index) => {
+        ranges.push({
+          start: offset,
+          end: offset + findQuery.length,
+          cls: index === currentMatch ? 'hl-current' : 'hl-find',
+        });
       });
-      cursor = offset + findQuery.length;
-    });
-    if (cursor < text.length) segments.push({ text: text.slice(cursor), match: false, current: false, key: segments.length });
+      return ranges;
+    }
+    if (preformat && selection.end > selection.start) {
+      ranges.push({ start: selection.start, end: Math.min(selection.end, text.length), cls: 'hl-selection' });
+    }
+    return ranges;
+  });
+
+  /** Divide os tokens nos limites da busca/seleção, sem perder caractere. */
+  const overlaySegments = $derived.by(() => {
+    const ranges = paintRanges;
+    if (!text || (!preformat && !ranges.length)) return [] as { text: string; cls: string }[];
+    const segments: { text: string; cls: string }[] = [];
+    const classOf = (kind: MarkdownEditKind) => (preformat ? editClasses[kind] : '');
+    let rangeIndex = 0;
+
+    for (const token of editTokens) {
+      while (rangeIndex < ranges.length && ranges[rangeIndex].end <= token.start) rangeIndex += 1;
+      let cursor = token.start;
+      let probe = rangeIndex;
+
+      while (probe < ranges.length && ranges[probe].start < token.end) {
+        const range = ranges[probe];
+        const from = Math.max(range.start, token.start);
+        const to = Math.min(range.end, token.end);
+        if (from > cursor) {
+          segments.push({ text: text.slice(cursor, from), cls: classOf(token.kind) });
+        }
+        if (to > from) {
+          segments.push({
+            text: text.slice(from, to),
+            cls: [classOf(token.kind), range.cls].filter(Boolean).join(' '),
+          });
+        }
+        cursor = Math.max(cursor, to);
+        probe += 1;
+      }
+
+      if (cursor < token.end) {
+        segments.push({ text: text.slice(cursor, token.end), cls: classOf(token.kind) });
+      }
+    }
+
+    /* O textarea desenha a linha vazia depois do último "\n"; o espelho só a
+       reserva com um caractere invisível, sem mexer no texto de verdade. */
+    if (preformat && text.endsWith('\n')) segments.push({ text: '\u200b', cls: '' });
+
     return segments;
   });
   const issueByLine = $derived.by(() => {
@@ -147,7 +224,7 @@
   });
 
   const wordPrefix = $derived.by(() => {
-    if (!textTools || !text || selection.text.trim() || mention || suggestion || wordHidden) return '';
+    if (!store.data.wordSuggestions || !textTools || !text || selection.text.trim() || mention || suggestion || wordHidden) return '';
     const before = text.slice(0, caret);
     const match = /([\p{L}][\p{L}\p{M}\p{N}_'-]{1,32})$/u.exec(before);
     return match?.[1] ?? '';
@@ -200,12 +277,15 @@
     const active = prompt;
     if (active && active.id !== currentId) {
       currentId = active.id;
-      text = active.content;
+      /* O textarea normaliza CRLF sozinho; a pré-formatação precisa do mesmo
+         texto para o espelho ficar linha a linha com o editor. */
+      const content = active.content.replace(/\r\n?/g, '\n');
+      text = content;
       lineHeights = Array.from(
-        { length: Math.max(1, active.content.split('\n').length) },
+        { length: Math.max(1, content.split('\n').length) },
         () => lineHeightPx,
       );
-      editor.reset(active.content);
+      editor.reset(content);
       suggestion = null;
       mention = null;
       selection = { start: 0, end: 0, text: '' };
@@ -217,7 +297,9 @@
       void tick().then(() => {
         if (!element) return;
         element.scrollTop = 0;
+        element.scrollLeft = 0;
         scrollTop = 0;
+        scrollLeft = 0;
         scheduleMeasure();
       });
     }
@@ -759,7 +841,7 @@
       return;
     }
     const before = value.slice(0, caret);
-    const match = /(?:^|\s)@([\p{L}\w.\- ]{0,28})$/u.exec(before);
+    const match = /(?:^|\s)@([\p{L}\w./\- ]{0,48})$/u.exec(before);
     if (!match) {
       mention = null;
       return;
@@ -1212,16 +1294,16 @@
         </div>
       </div>
 
-      {#if findSegments.length}
+      {#if overlaySegments.length}
         <div class="highlight-layer" style:left="{gutterWidth}px" aria-hidden="true">
           <div
             class="highlight-inner"
+            class:syntax={preformatOn}
+            class:composing
             style="width: {editorWidth}px; transform: translate(-{scrollLeft}px, -{scrollTop}px);"
           >
-            {#each findSegments as segment (segment.key)}
-              {#if segment.match}
-                <mark class:hl-current={segment.current}>{segment.text}</mark>
-              {:else}<span>{segment.text}</span>{/if}
+            {#each overlaySegments as segment}
+              <span class={segment.cls}>{segment.text}</span>
             {/each}
           </div>
         </div>
@@ -1232,6 +1314,7 @@
         bind:value={text}
         bind:clientWidth={editorWidth}
         class="editor"
+        data-preformat={preformatOn ? 'true' : 'false'}
         spellcheck="false"
         autocapitalize="off"
         autocomplete="off"
@@ -1263,8 +1346,11 @@
         onmouseup={syncSelection}
         onclick={syncSelection}
         onselect={syncSelection}
+        oncompositionstart={() => (composing = true)}
+        oncompositionend={() => (composing = false)}
         onblur={() =>
           setTimeout(() => {
+            composing = false;
             mention = null;
             wordHidden = true;
           }, 150)}
@@ -1611,9 +1697,24 @@
   }
 
   /*
-   * Espelho do texto só para pintar as ocorrências da busca: mesma fonte,
-   * mesmo padding e mesma largura útil (clientWidth) do textarea, rolando
-   * junto. O texto dele é transparente; só o fundo dos marks aparece.
+   * Na pré-formatação o texto do textarea fica transparente: quem desenha as
+   * letras é o espelho atrás dele, com os mesmos glifos e as mesmas medidas.
+   * O cursor continua nativo e a seleção é pintada pela própria camada.
+   */
+  .editor[data-preformat='true'] {
+    color: transparent;
+  }
+
+  .editor[data-preformat='true']::selection {
+    background: transparent;
+    color: transparent;
+  }
+
+  /*
+   * Espelho do texto: mesma fonte, mesmo padding e mesma largura útil
+   * (clientWidth) do textarea, rolando junto. Nos formatos sem
+   * pré-formatação ele só sustenta o amarelo da busca; no Markdown, desenha
+   * a formatação dos trechos.
    */
   .highlight-layer {
     position: absolute;
@@ -1638,13 +1739,93 @@
     color: transparent;
   }
 
-  .highlight-inner mark {
+  .highlight-inner.syntax {
+    color: var(--foreground);
+  }
+
+  /* Com o IME compondo, o texto cru do textarea volta a aparecer; o espelho
+     mantém só os fundos de busca e seleção para não duplicar as letras. */
+  .highlight-inner.composing span {
     color: transparent;
+  }
+
+  /*
+   * Só valem estilos que mantêm a largura dos glifos (a fonte é monoespaçada,
+   * então peso, itálico e sublinhado não mudam a quebra de linha). Nada de
+   * tamanho de fonte, padding ou margem nos trechos: o cursor do textarea
+   * precisa continuar caindo exatamente em cima do que está desenhado.
+   */
+  .highlight-inner .md-syntax,
+  .highlight-inner .md-url {
+    color: color-mix(in srgb, var(--muted-foreground) 78%, transparent);
+  }
+
+  .highlight-inner .md-heading {
+    color: var(--accent);
+    font-weight: 600;
+  }
+
+  .highlight-inner .md-bold {
+    font-weight: 600;
+  }
+
+  .highlight-inner .md-italic {
+    font-style: italic;
+  }
+
+  .highlight-inner .md-strike {
+    color: var(--muted-foreground);
+    text-decoration: line-through;
+    text-decoration-thickness: 1px;
+  }
+
+  .highlight-inner .md-code {
+    color: color-mix(in srgb, var(--accent) 72%, var(--foreground));
+    background: color-mix(in srgb, var(--accent) 11%, transparent);
+    border-radius: 3px;
+  }
+
+  .highlight-inner .md-code-block {
+    color: color-mix(in srgb, var(--foreground) 62%, var(--muted-foreground));
+  }
+
+  .highlight-inner .md-quote {
+    color: var(--muted-foreground);
+  }
+
+  .highlight-inner .md-link {
+    color: var(--accent);
+    text-decoration: underline;
+    text-decoration-thickness: 1px;
+    text-underline-offset: 2px;
+  }
+
+  .highlight-inner .md-list,
+  .highlight-inner .md-task {
+    color: var(--accent);
+    font-weight: 500;
+  }
+
+  .highlight-inner .md-rule {
+    color: var(--border-strong);
+  }
+
+  .highlight-inner .hl-selection,
+  .highlight-inner .hl-find,
+  .highlight-inner .hl-current {
+    color: #1a1c16;
     border-radius: 2px;
+  }
+
+  .highlight-inner .hl-selection {
+    background: color-mix(in srgb, var(--marker) 55%, transparent);
+  }
+
+  .highlight-inner .hl-find {
     background: color-mix(in srgb, var(--marker) 48%, transparent);
   }
 
-  .highlight-inner mark.hl-current {
+  .highlight-inner .hl-current {
     background: color-mix(in srgb, var(--marker) 82%, #ffb400);
     box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--marker) 55%, #7a5200);
   }

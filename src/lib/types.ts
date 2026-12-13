@@ -78,15 +78,22 @@ export interface Note {
   updatedAt: string;
 }
 
+export interface ReferenceFolder {
+  path: string;
+  files: string[];
+}
+
 export interface Project {
   id: string;
   name: string;
   createdAt: string;
-  /** Pasta do disco que o projeto acompanha para @referências. */
+  /** Pastas do disco que o projeto acompanha para @referências. */
+  folders: ReferenceFolder[];
+  /** Espelha `folders[0].path` por compatibilidade com backups antigos. */
   folder: string;
   /** Pasta gerenciada pelo app no desktop, com prompts e histórico em arquivos. */
   storagePath: string;
-  /** Arquivos da pasta, em caminhos relativos com barras normais. */
+  /** Arquivos das pastas de referência, em caminhos relativos com barras normais. */
   files: string[];
   prompts: Prompt[];
   attachments: Attachment[];
@@ -110,6 +117,7 @@ export interface Workspace {
   version: 2;
   theme: 'light' | 'dark';
   accent: 'verde' | 'azul' | 'roxo' | 'turquesa' | 'ambar' | 'rosa';
+  wordSuggestions: boolean;
   ai: AiSettings;
   activeProjectId: string;
   activePromptId: string;

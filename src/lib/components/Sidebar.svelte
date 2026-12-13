@@ -21,6 +21,7 @@
   import { fileKind, stripFileExtension } from '$lib/formats';
   import { modals, type LibraryKind } from '$lib/modals.svelte';
   import { openExternal, normalizeExternalUrl, pickFolderPath, revealPath, revealProjectFolder } from '$lib/native';
+  import { folderLabels } from '$lib/normalize';
   import { skills } from '$lib/skills.svelte';
   import { store } from '$lib/workspace.svelte';
   import { formatBytes } from '$lib/utils';
@@ -78,13 +79,18 @@
     await store.addAttachments(files);
   }
 
-  const folderName = $derived(
-    project.folder.split(/[\\/]/).filter(Boolean).pop() || project.folder,
-  );
+  const referenceFolders = $derived.by(() => {
+    const labels = folderLabels(project.folders);
+    return project.folders.map((folder, index) => ({
+      path: folder.path,
+      label: labels[index],
+      count: folder.files.length,
+    }));
+  });
 
   async function pickFolder() {
     const folder = await pickFolderPath();
-    if (folder) await store.setFolder(folder);
+    if (folder) await store.addFolder(folder);
   }
 
   /** Abre um item da biblioteca e avisa quando o endereço não serve. */
@@ -120,49 +126,52 @@
     </div>
   </div>
 
-  {#if project.folder}
-    <div class="folder-line">
-      <button
-        type="button"
-        class="folder-chip"
-        title={project.folder}
-        onclick={() => void revealPath(project.folder)}
-      >
-        <FolderOpen size={11} strokeWidth={1.8} />
-        <span class="folder-label">{folderName}</span>
-      </button>
-      <button
-        type="button"
-        class="icon-btn"
-        title="Atualizar os arquivos da pasta"
-        aria-label="Atualizar os arquivos da pasta"
-        onclick={() => void store.refreshFolder()}
-      >
-        <RefreshCw size={11} strokeWidth={1.8} />
-      </button>
-      <button
-        type="button"
-        class="icon-btn"
-        title="Esquecer a pasta"
-        aria-label="Esquecer a pasta"
-        onclick={() => void store.setFolder('')}
-      >
-        <X size={11} strokeWidth={1.8} />
-      </button>
-    </div>
-  {:else}
+  <div class="folders-list">
+    {#each referenceFolders as refFolder (refFolder.path)}
+      <div class="folder-line">
+        <button
+          type="button"
+          class="folder-chip"
+          title={`${refFolder.path} (${refFolder.count} ${refFolder.count === 1 ? 'arquivo' : 'arquivos'})`}
+          onclick={() => void revealPath(refFolder.path)}
+        >
+          <FolderOpen size={11} strokeWidth={1.8} />
+          <span class="folder-label">{refFolder.label}</span>
+        </button>
+        <button
+          type="button"
+          class="icon-btn"
+          title={`Atualizar os arquivos de ${refFolder.label}`}
+          aria-label={`Atualizar os arquivos de ${refFolder.label}`}
+          onclick={() => void store.refreshFolder(refFolder.path)}
+        >
+          <RefreshCw size={11} strokeWidth={1.8} />
+        </button>
+        <button
+          type="button"
+          class="icon-btn"
+          title={`Remover ${refFolder.label}`}
+          aria-label={`Remover ${refFolder.label}`}
+          onclick={() => store.removeFolder(refFolder.path)}
+        >
+          <X size={11} strokeWidth={1.8} />
+        </button>
+      </div>
+    {/each}
     <div class="folder-line">
       <button
         type="button"
         class="folder-chip folder-chip--empty"
-        title="Apontar a pasta do projeto para referenciar os arquivos dela com @"
+        title="Adicionar uma pasta do projeto para referenciar os arquivos dela com @"
         onclick={() => void pickFolder()}
       >
         <FolderPlus size={11} strokeWidth={1.8} />
-        <span class="folder-label">Pasta de referência</span>
+        <span class="folder-label">
+          {referenceFolders.length === 0 ? 'Pasta de referência' : 'Adicionar pasta'}
+        </span>
       </button>
     </div>
-  {/if}
+  </div>
 
   <nav class="quick-nav" aria-label="Organização">
     <button
@@ -518,12 +527,19 @@
   }
 
 
-  /* Pasta apontada: um chip discreto logo abaixo do nome do projeto. */
+  /* Pastas apontadas: chips discretos logo abaixo do nome do projeto. */
+  .folders-list {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    padding: 0 8px 8px 12px;
+  }
+
   .folder-line {
     display: flex;
     align-items: center;
     gap: 2px;
-    padding: 0 8px 8px 12px;
+    min-width: 0;
   }
 
   .folder-chip {

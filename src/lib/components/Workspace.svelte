@@ -41,8 +41,15 @@
   let dragging = $state(false);
   let recentOpen = $state(false);
   let headingOpen = $state(false);
+  let tabMenu = $state<{ tabId: string; x: number; y: number } | null>(null);
+  let draggedTabId = $state<string | null>(null);
+  let dropTarget = $state<{ id: string; side: 'before' | 'after' } | null>(null);
 
   const recentPrompts = $derived(store.recentPrompts.slice(0, 6));
+  const tabMenuIndex = $derived(tabMenu ? store.tabs.findIndex((tab) => tab.id === tabMenu!.tabId) : -1);
+  const tabMenuHasOthers = $derived(store.tabs.length > 1);
+  const tabMenuHasLeft = $derived(tabMenuIndex > 0);
+  const tabMenuHasRight = $derived(tabMenuIndex >= 0 && tabMenuIndex < store.tabs.length - 1);
   const prompt = $derived(store.prompt);
   const kind = $derived<FileKind>(prompt ? fileKind(prompt.name) : 'txt');
   const info = $derived(fileKindInfo(kind));
@@ -141,6 +148,81 @@
     window.addEventListener('pointermove', move);
     window.addEventListener('pointerup', stop);
   }
+
+  function openTabMenu(event: MouseEvent, tabId: string) {
+    event.preventDefault();
+    const menuWidth = 196;
+    const menuHeight = 164;
+    const x = Math.max(8, Math.min(event.clientX, window.innerWidth - menuWidth - 8));
+    const y = Math.max(8, Math.min(event.clientY, window.innerHeight - menuHeight - 8));
+    tabMenu = { tabId, x, y };
+  }
+
+  function runTabMenuAction(action: 'others' | 'left' | 'right' | 'all') {
+    const id = tabMenu?.tabId;
+    tabMenu = null;
+    if (!id && action !== 'all') return;
+    if (action === 'others' && id) store.closeOtherTabs(id);
+    else if (action === 'left' && id) store.closeTabsToLeft(id);
+    else if (action === 'right' && id) store.closeTabsToRight(id);
+    else if (action === 'all') store.closeAllTabs();
+  }
+
+  function onTabDragStart(event: DragEvent, tabId: string) {
+    if ((event.target as HTMLElement | null)?.closest('.tab-close')) {
+      event.preventDefault();
+      return;
+    }
+    tabMenu = null;
+    draggedTabId = tabId;
+    if (event.dataTransfer) {
+      event.dataTransfer.effectAllowed = 'move';
+      event.dataTransfer.setData('text/plain', tabId);
+    }
+  }
+
+  function onTabDragOver(event: DragEvent, tabId: string) {
+    if (!draggedTabId) return;
+    event.preventDefault();
+    if (event.dataTransfer) event.dataTransfer.dropEffect = 'move';
+    if (draggedTabId === tabId) {
+      dropTarget = null;
+      return;
+    }
+    const rect = (event.currentTarget as HTMLElement).getBoundingClientRect();
+    const side = event.clientX - rect.left > rect.width / 2 ? 'after' : 'before';
+    if (dropTarget?.id !== tabId || dropTarget.side !== side) {
+      dropTarget = { id: tabId, side };
+    }
+  }
+
+  function onTabDragLeave(event: DragEvent, tabId: string) {
+    const current = event.currentTarget as HTMLElement;
+    if (current.contains(event.relatedTarget as Node | null)) return;
+    if (dropTarget?.id === tabId) dropTarget = null;
+  }
+
+  function onTabDrop(event: DragEvent, tabId: string) {
+    event.preventDefault();
+    const fromId = draggedTabId || event.dataTransfer?.getData('text/plain');
+    const rect = (event.currentTarget as HTMLElement).getBoundingClientRect();
+    const side =
+      dropTarget?.id === tabId
+        ? dropTarget.side
+        : event.clientX - rect.left > rect.width / 2
+          ? 'after'
+          : 'before';
+    if (fromId && fromId !== tabId) {
+      store.reorderTab(fromId, tabId, side === 'after');
+    }
+    draggedTabId = null;
+    dropTarget = null;
+  }
+
+  function onTabDragEnd() {
+    draggedTabId = null;
+    dropTarget = null;
+  }
 </script>
 
 <section class="workspace">
@@ -161,7 +243,20 @@
     <div class="tabs" role="tablist" aria-label="Arquivos abertos">
       {#each store.tabs as tab (tab.id)}
         {@const tabKind = fileKind(tab.name)}
-        <div class="tab" data-active={tab.id === store.data.activePromptId}>
+        <div
+          class="tab"
+          role="presentation"
+          draggable="true"
+          data-active={tab.id === store.data.activePromptId}
+          data-dragging={draggedTabId === tab.id}
+          data-drop={dropTarget?.id === tab.id ? dropTarget.side : undefined}
+          oncontextmenu={(event) => openTabMenu(event, tab.id)}
+          ondragstart={(event) => onTabDragStart(event, tab.id)}
+          ondragover={(event) => onTabDragOver(event, tab.id)}
+          ondragleave={(event) => onTabDragLeave(event, tab.id)}
+          ondrop={(event) => onTabDrop(event, tab.id)}
+          ondragend={onTabDragEnd}
+        >
           <button
             type="button"
             class="tab-main"
@@ -176,6 +271,7 @@
           <button
             type="button"
             class="tab-close"
+            draggable="false"
             aria-label={`Fechar ${tab.name}`}
             onclick={() => store.closeTab(tab.id)}
           >
@@ -194,6 +290,54 @@
       </button>
     </div>
   </div>
+
+  {#if tabMenu}
+    <div
+      class="tab-context-menu"
+      role="menu"
+      aria-label="Ações da aba"
+      style:left="{tabMenu.x}px"
+      style:top="{tabMenu.y}px"
+      use:clickOutside={() => (tabMenu = null)}
+    >
+      <button
+        type="button"
+        class="tab-menu-row"
+        role="menuitem"
+        disabled={!tabMenuHasOthers}
+        onclick={() => runTabMenuAction('others')}
+      >
+        Fechar outras
+      </button>
+      <button
+        type="button"
+        class="tab-menu-row"
+        role="menuitem"
+        disabled={!tabMenuHasLeft}
+        onclick={() => runTabMenuAction('left')}
+      >
+        Fechar à esquerda
+      </button>
+      <button
+        type="button"
+        class="tab-menu-row"
+        role="menuitem"
+        disabled={!tabMenuHasRight}
+        onclick={() => runTabMenuAction('right')}
+      >
+        Fechar à direita
+      </button>
+      <div class="tab-menu-sep" role="separator"></div>
+      <button
+        type="button"
+        class="tab-menu-row"
+        role="menuitem"
+        onclick={() => runTabMenuAction('all')}
+      >
+        Fechar todas
+      </button>
+    </div>
+  {/if}
 
   {#if store.view === 'editor' && store.prompt}
   <div class="toolbar app-chrome">
@@ -458,6 +602,78 @@
     min-width: 0;
     border-right: 1px solid var(--border);
     background: transparent;
+    cursor: grab;
+  }
+
+  .tab:active {
+    cursor: grabbing;
+  }
+
+  .tab[data-dragging='true'] {
+    opacity: 0.45;
+  }
+
+  .tab[data-drop='before']::before,
+  .tab[data-drop='after']::before {
+    content: '';
+    position: absolute;
+    top: 4px;
+    bottom: 4px;
+    width: 2px;
+    border-radius: 1px;
+    background: var(--accent);
+    z-index: 2;
+    pointer-events: none;
+  }
+
+  .tab[data-drop='before']::before {
+    left: 0;
+  }
+
+  .tab[data-drop='after']::before {
+    right: 0;
+  }
+
+  .tab-context-menu {
+    position: fixed;
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+    width: 192px;
+    padding: 5px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 9px;
+    box-shadow: var(--shadow-panel);
+    z-index: 60;
+    animation: pop-in 120ms ease-out;
+  }
+
+  .tab-menu-row {
+    display: flex;
+    align-items: center;
+    width: 100%;
+    padding: 6px 8px;
+    border-radius: 5px;
+    color: var(--foreground);
+    font-size: 12.5px;
+    text-align: left;
+  }
+
+  .tab-menu-row:hover:not(:disabled) {
+    background: var(--muted);
+  }
+
+  .tab-menu-row:disabled {
+    color: var(--muted-foreground);
+    opacity: 0.5;
+    cursor: default;
+  }
+
+  .tab-menu-sep {
+    height: 1px;
+    margin: 4px 6px;
+    background: var(--border);
   }
 
   .tab[data-active='true'] {
