@@ -26,6 +26,7 @@
   import { markdownEditTokens, type MarkdownEditKind, type MarkdownEditToken } from '$lib/markdown-edit';
   import { modals } from '$lib/modals.svelte';
   import { aiCancel, aiGenerate, aiGenerateStream, listenAiStream } from '$lib/native';
+  import { computeSmartEdit } from '$lib/smart-edit';
   import type { CustomSelectionAction } from '$lib/types';
   import { store } from '$lib/workspace.svelte';
   import { uid } from '$lib/utils';
@@ -389,7 +390,7 @@
       mirror.style.boxSizing = 'content-box';
       mirror.style.margin = '0';
       mirror.style.padding = '0';
-      mirror.style.whiteSpace = 'pre-wrap';
+      mirror.style.whiteSpace = 'break-spaces';
       mirror.style.overflowWrap = 'break-word';
       mirror.style.wordBreak = 'normal';
       mirror.style.visibility = 'hidden';
@@ -785,7 +786,7 @@
     mirror.style.boxSizing = 'border-box';
     /* clientWidth exclui bordas e inclui o padding: é exatamente a largura útil. */
     mirror.style.width = `${el.clientWidth}px`;
-    mirror.style.whiteSpace = 'pre-wrap';
+    mirror.style.whiteSpace = 'break-spaces';
     mirror.style.overflowWrap = 'break-word';
     mirror.style.wordBreak = 'normal';
     mirror.style.visibility = 'hidden';
@@ -828,7 +829,7 @@
     mirror.style.left = '0';
     mirror.style.boxSizing = 'border-box';
     mirror.style.width = `${el.clientWidth}px`;
-    mirror.style.whiteSpace = 'pre-wrap';
+    mirror.style.whiteSpace = 'break-spaces';
     mirror.style.overflowWrap = 'break-word';
     mirror.style.wordBreak = 'normal';
     mirror.style.visibility = 'hidden';
@@ -1156,6 +1157,22 @@
     if ((event.ctrlKey || event.metaKey) && event.key === ' ') {
       event.preventDefault();
       void requestSuggestion();
+      return;
+    }
+
+    const el = event.currentTarget as HTMLTextAreaElement | null;
+    if (!el) return;
+    const smart = computeSmartEdit(event, el.value, el.selectionStart, el.selectionEnd, kind);
+    if (smart) {
+      event.preventDefault();
+      if (smart.value === el.value) {
+        el.setSelectionRange(smart.start, smart.end);
+        syncSelection();
+      } else {
+        editor.applyEdit(smart.value, smart.start, smart.end);
+        text = smart.value;
+        afterHistory(el);
+      }
     }
   }
 </script>
@@ -1748,6 +1765,7 @@
     font-family: var(--font-mono);
     font-size: 13px;
     line-height: 1.72;
+    white-space: break-spaces;
     overflow-wrap: break-word;
     tab-size: 2;
     caret-color: var(--accent);
@@ -1794,7 +1812,7 @@
     font-family: var(--font-mono);
     font-size: 13px;
     line-height: 1.72;
-    white-space: pre-wrap;
+    white-space: break-spaces;
     overflow-wrap: break-word;
     tab-size: 2;
     color: transparent;

@@ -162,6 +162,11 @@ class EditorController {
     this.refresh();
   }
 
+  /** Aplica uma transformação programática (ex.: assistência de escrita) com histórico de desfazer. */
+  applyEdit(next: string, start: number, end = start): void {
+    this.#commit(next, start, end);
+  }
+
   /**
    * Profundidade de um marcador antes de `index`, contando sequências inteiras
    * (uma cerca `***` abre negrito e itálico ao mesmo tempo).

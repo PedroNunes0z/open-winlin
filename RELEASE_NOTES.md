@@ -1,17 +1,14 @@
-**Rolagem sincronizada, variáveis de prompt, prévia rápida de `@referências`, organização na lateral e ações próprias da IA**
+**Assistência inteligente de escrita para Markdown, TXT, JSON, XML, YAML e CSV**
 
-### Editor e prévia
+### Assistência na escrita
 
-- **Rolagem sincronizada (Editor ↔ Prévia)**: ao rolar documentos longos no editor, a prévia acompanha a posição automaticamente (e vice-versa).
-- **Prévia rápida de `@referências`**: clique em uma `@referência` na prévia ou use `Ctrl+Clique` no editor para espiar o conteúdo de arquivos do projeto, anexos ou pastas de referência sem sair do app.
-- **Variáveis de prompt (`{{variavel}}`)**: ao copiar um prompt com marcadores como `{{tema}}` ou `{{tom}}`, um formulário rápido abre para preencher os valores antes de copiar.
-- **Contador estimado de tokens**: exibido na barra de status ao lado de palavras e caracteres.
+- **Listas e citações automáticas (Markdown e TXT)**: ao pressionar `Enter` em listas com marcador (`-`, `*`, `+`), numeradas (`1.`), tarefas (`- [ ]`) ou citações (`>`), o editor continua o próximo item automaticamente (incrementando a numeração) e sai da lista em itens vazios.
+- **Indentação com `Tab` e `Shift+Tab`**: aninha ou desindenta itens de lista e blocos de várias linhas de uma vez.
+- **Fechamento automático de pares e envolvimento**: fecha `()`, `[]`, `{}`, `""`, `''` e `` `` `` automaticamente, envolve o texto selecionado ao digitar delimitadores (incluindo `*`, `_` e `~` em Markdown), pula o caractere de fechamento quando digitado em seguida e remove pares vazios com `Backspace`.
+- **JSON**: expande blocos `{}` e `[]` ao pressionar `Enter` e mantém a indentação automática após abertura de objetos e listas.
+- **XML**: fecha tags automaticamente ao digitar `>` (ex.: `<item>` gera `</item>`) e indenta o bloco ao pressionar `Enter` entre `<tag>|</tag>` ou após tags de abertura.
+- **YAML**: continua listas `- `, aprofunda a indentação após `:`, `|` ou `>` e fecha pares automaticamente.
 
-### Abas e organização
+### Quebra de linha
 
-- **Mais atalhos de abas**: feche abas com o clique do meio do mouse, reabra a última aba fechada com `Ctrl+Shift+T`, alterne entre abas com `Ctrl+Tab` / `Ctrl+Shift+Tab` e fixe abas pelo menu de clique direito.
-- **Favoritos, grupos e duplicação na barra lateral**: fixe arquivos nos favoritos, organize-os em grupos recolhíveis por projeto e duplique arquivos em um clique.
-
-### IA local
-
-- **Comandos personalizados na barra de seleção**: cadastre ações próprias nas Configurações (ex.: traduzir para inglês ou transformar em tópicos) para aparecerem ao lado de Reduzir, Aumentar e Gramática.
+- **Espaços no fim da linha**: quando um espaço não cabe na largura atual do editor, ele passa automaticamente para a linha de baixo, mantendo cursor, numeração de linhas e pré-formatação alinhados.
