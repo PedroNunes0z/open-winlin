@@ -64,6 +64,7 @@
   let suggestTimer: ReturnType<typeof setTimeout> | null = null;
   let scrollTop = $state(0);
   let ignoreSyncUntil = 0;
+  let draggingSelection = false;
   let lineHeights = $state<number[]>([]);
   let lineHeightPx = $state(22);
   let measureFrame = 0;
@@ -323,7 +324,23 @@
     void document.fonts?.ready.then(() => scheduleMeasure());
     scheduleMeasure();
 
+    const onDocumentSelectionChange = () => {
+      if (document.activeElement !== textarea) return;
+      syncSelection();
+    };
+    const onPointerUp = () => {
+      if (!draggingSelection) return;
+      draggingSelection = false;
+      syncSelection();
+    };
+    document.addEventListener('selectionchange', onDocumentSelectionChange);
+    window.addEventListener('pointerup', onPointerUp);
+    window.addEventListener('pointercancel', onPointerUp);
+
     return () => {
+      document.removeEventListener('selectionchange', onDocumentSelectionChange);
+      window.removeEventListener('pointerup', onPointerUp);
+      window.removeEventListener('pointercancel', onPointerUp);
       observer.disconnect();
       if (measureFrame) cancelAnimationFrame(measureFrame);
       editor.unregister();
@@ -741,17 +758,25 @@
   function syncSelection() {
     const el = element;
     if (!el) return;
-    selection = {
-      start: el.selectionStart,
-      end: el.selectionEnd,
-      text: el.value.slice(el.selectionStart, el.selectionEnd),
-    };
-    caret = el.selectionStart;
-    if (selection.text.trim()) suggestion = null;
-    if (mention) placeMention(el.selectionStart);
-    if (selection.text.trim()) measureSelectionAnchor();
-    else selectionAnchor = null;
-    editor.refresh();
+    const start = el.selectionStart;
+    const end = el.selectionEnd;
+    const unchanged = start === selection.start && end === selection.end && start === caret;
+    if (!unchanged) {
+      selection = {
+        start,
+        end,
+        text: el.value.slice(start, end),
+      };
+      caret = start;
+      if (selection.text.trim()) suggestion = null;
+      if (mention) placeMention(start);
+      editor.refresh();
+    }
+    if (draggingSelection || !selection.text.trim()) {
+      if (selectionAnchor) selectionAnchor = null;
+    } else if (!unchanged || !selectionAnchor) {
+      measureSelectionAnchor();
+    }
   }
 
   const MIRROR_PROPS = [
@@ -1411,6 +1436,13 @@
         onscroll={syncScroll}
         onkeydown={onKeydown}
         onkeyup={syncSelection}
+        onpointerdown={() => {
+          draggingSelection = true;
+          selectionAnchor = null;
+        }}
+        onmousemove={(event) => {
+          if (event.buttons & 1) syncSelection();
+        }}
         onmouseup={syncSelection}
         onclick={onEditorClick}
         onselect={syncSelection}
