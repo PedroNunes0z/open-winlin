@@ -4,13 +4,15 @@
   import { editor } from '$lib/editor.svelte';
   import { fileKind, stripFileExtension } from '$lib/formats';
   import { modals } from '$lib/modals.svelte';
+  import { findMatches, replaceAllMatches } from '$lib/search-replace';
   import { store } from '$lib/workspace.svelte';
   import FileKindIcon from './FileKindIcon.svelte';
   import Button from './ui/Button.svelte';
   import Dialog from './ui/Dialog.svelte';
 
   interface Match {
-    index: number;
+    start: number;
+    end: number;
     line: number;
     text: string;
   }
@@ -24,35 +26,38 @@
   let query = $state('');
   let replacement = $state('');
   let matchCase = $state(false);
+  let useRegex = $state(false);
   let input = $state<HTMLInputElement | null>(null);
 
-  const escaped = (value: string): string => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const searchOptions = $derived({ caseSensitive: matchCase, regex: useRegex });
 
   /** Todas as ocorrências no projeto, agrupadas por arquivo. */
-  const groups = $derived.by<Group[]>(() => {
+  const searchState = $derived.by<{ groups: Group[]; error: string | null }>(() => {
     const needle = query.trim();
-    if (!needle) return [];
-    const pattern = new RegExp(escaped(needle), matchCase ? 'g' : 'gi');
+    if (!needle) return { groups: [], error: null };
     const found: Group[] = [];
     for (const prompt of store.project.prompts) {
       const content = prompt.content;
-      const matches: Match[] = [];
-      for (const match of content.matchAll(pattern)) {
-        const index = match.index ?? 0;
-        const lineStart = content.lastIndexOf('\n', index - 1) + 1;
-        let lineEnd = content.indexOf('\n', index);
+      const result = findMatches(content, needle, searchOptions, 500);
+      if (result.error) return { groups: [], error: result.error };
+      const matches: Match[] = result.matches.map((match) => {
+        const lineStart = content.lastIndexOf('\n', match.start - 1) + 1;
+        let lineEnd = content.indexOf('\n', match.start);
         if (lineEnd === -1) lineEnd = content.length;
-        matches.push({
-          index,
-          line: content.slice(0, index).split('\n').length,
+        return {
+          start: match.start,
+          end: match.end,
+          line: content.slice(0, match.start).split('\n').length,
           text: content.slice(lineStart, lineEnd).trim().slice(0, 160),
-        });
-      }
+        };
+      });
       if (matches.length) found.push({ id: prompt.id, name: prompt.name, matches });
     }
-    return found;
+    return { groups: found, error: null };
   });
 
+  const groups = $derived(searchState.groups);
+  const regexError = $derived(searchState.error);
   const total = $derived(groups.reduce((sum, group) => sum + group.matches.length, 0));
 
   /** Abre o arquivo na linha da ocorrência. */
@@ -62,29 +67,32 @@
     store.openPrompt(group.id);
     modals.projectSearch = false;
     void tick().then(() => {
-      editor.select(match.index, match.index + query.trim().length);
+      editor.select(match.start, match.end);
     });
   }
 
   /** Troca todas as ocorrências de uma vez, mantendo os arquivos abertos em dia. */
   function replaceAll(): void {
     const needle = query.trim();
-    if (!needle || !total) return;
-    const pattern = new RegExp(escaped(needle), matchCase ? 'g' : 'gi');
+    if (!needle || !total || regexError) return;
     const activeId = store.data.activePromptId;
     let changed = 0;
+    let replacedCount = 0;
     for (const prompt of store.project.prompts) {
-      const next = prompt.content.replace(pattern, replacement);
-      if (next === prompt.content) continue;
+      const res = replaceAllMatches(prompt.content, needle, replacement, searchOptions);
+      if (res.error || !res.count || res.content === prompt.content) continue;
       changed += 1;
-      prompt.content = next;
+      replacedCount += res.count;
+      prompt.content = res.content;
       prompt.updatedAt = new Date().toISOString();
-      if (prompt.id === activeId) editor.setValue(next);
+      if (prompt.id === activeId) editor.setValue(res.content);
     }
     if (!changed) return;
     store.save();
     store.notify(
-      total === 1 ? '1 ocorrência substituída.' : `${total} ocorrências substituídas em ${changed} arquivo(s).`,
+      replacedCount === 1
+        ? '1 ocorrência substituída.'
+        : `${replacedCount} ocorrências substituídas em ${changed} arquivo(s).`,
     );
   }
 
@@ -121,6 +129,16 @@
         >
           Aa
         </button>
+        <button
+          type="button"
+          class="case"
+          class:active={useRegex}
+          aria-pressed={useRegex}
+          title="Usar expressão regular (regex)"
+          onclick={() => (useRegex = !useRegex)}
+        >
+          .*
+        </button>
       </div>
       <input
         class="field field--replace"
@@ -134,6 +152,8 @@
     <div class="results" aria-live="polite">
       {#if !query.trim()}
         <p class="hint">Digite um trecho para procurar em todos os arquivos.</p>
+      {:else if regexError}
+        <p class="hint hint--error">{regexError}</p>
       {:else if total === 0}
         <p class="hint">Nenhuma ocorrência.</p>
       {:else}
@@ -147,7 +167,7 @@
               <span>{stripFileExtension(group.name) || group.name}</span>
             </h3>
             <ul>
-              {#each group.matches.slice(0, 40) as match (match.index)}
+              {#each group.matches.slice(0, 40) as match (`${match.start}:${match.end}`)}
                 <li>
                   <button type="button" onclick={() => open(match)}>
                     <span class="line">linha {match.line}</span>
@@ -222,6 +242,10 @@
     margin: 0 0 8px;
     font-size: 11.5px;
     color: var(--muted-foreground);
+  }
+
+  .hint--error {
+    color: var(--destructive);
   }
 
   .count {

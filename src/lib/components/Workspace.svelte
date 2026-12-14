@@ -3,6 +3,7 @@
     Bold,
     ChevronDown,
     Code,
+    Columns2,
     Copy,
     Download,
     Eye,
@@ -34,6 +35,7 @@
   import NotesView from './NotesView.svelte';
   import PreviewPane from './PreviewPane.svelte';
   import SkillsView from './SkillsView.svelte';
+  import SplitPromptPane from './SplitPromptPane.svelte';
 
   let splitEl = $state<HTMLDivElement | null>(null);
   let dragging = $state(false);
@@ -152,10 +154,11 @@
     tabMenu = { tabId, x, y };
   }
 
-  function runTabMenuAction(action: 'pin' | 'reopen' | 'others' | 'left' | 'right' | 'all') {
+  function runTabMenuAction(action: 'pin' | 'split' | 'reopen' | 'others' | 'left' | 'right' | 'all') {
     const id = tabMenu?.tabId;
     tabMenu = null;
     if (action === 'pin' && id) store.togglePinTab(id);
+    else if (action === 'split' && id) store.openSplit(id);
     else if (action === 'reopen') store.reopenClosedTab();
     else if (action === 'others' && id) store.closeOtherTabs(id);
     else if (action === 'left' && id) store.closeTabsToLeft(id);
@@ -335,6 +338,14 @@
         type="button"
         class="tab-menu-row"
         role="menuitem"
+        onclick={() => runTabMenuAction('split')}
+      >
+        Abrir ao lado
+      </button>
+      <button
+        type="button"
+        class="tab-menu-row"
+        role="menuitem"
         disabled={!hasClosedTabs}
         onclick={() => runTabMenuAction('reopen')}
       >
@@ -469,12 +480,29 @@
       <button
         type="button"
         class="format-btn"
-        data-active={store.previewVisible}
-        title={store.previewVisible ? 'Ocultar prova' : 'Mostrar prova'}
-        aria-label={store.previewVisible ? 'Ocultar prova' : 'Mostrar prova'}
-        onclick={() => (store.previewVisible = !store.previewVisible)}
+        data-active={Boolean(store.splitPrompt)}
+        title={store.splitPrompt ? 'Fechar divisão de tela' : 'Dividir tela (dois arquivos lado a lado)'}
+        aria-label={store.splitPrompt ? 'Fechar divisão de tela' : 'Dividir tela'}
+        onclick={() => store.toggleSplit()}
       >
-        {#if store.previewVisible}
+        <Columns2 size={15} strokeWidth={1.7} />
+      </button>
+      <button
+        type="button"
+        class="format-btn"
+        data-active={store.previewVisible && !store.splitPrompt}
+        title={store.previewVisible && !store.splitPrompt ? 'Ocultar prova' : 'Mostrar prova'}
+        aria-label={store.previewVisible && !store.splitPrompt ? 'Ocultar prova' : 'Mostrar prova'}
+        onclick={() => {
+          if (store.splitPrompt) {
+            store.closeSplit();
+            store.previewVisible = true;
+          } else {
+            store.previewVisible = !store.previewVisible;
+          }
+        }}
+      >
+        {#if store.previewVisible && !store.splitPrompt}
           <Eye size={15} strokeWidth={1.7} />
         {:else}
           <EyeOff size={15} strokeWidth={1.7} />
@@ -548,14 +576,15 @@
   {:else if store.view === 'skills'}
     <SkillsView />
   {:else}
+    {@const rightPaneOpen = Boolean(store.splitPrompt) || store.previewVisible}
     <div class="split" bind:this={splitEl}>
       <div
         class="pane-shell"
-        style:width={store.previewVisible ? `${store.split}%` : '100%'}
+        style:width={rightPaneOpen ? `${store.split}%` : '100%'}
       >
         <EditorPane />
       </div>
-      {#if store.previewVisible}
+      {#if rightPaneOpen}
         <div
           class="split-divider"
           role="separator"
@@ -567,7 +596,11 @@
           <span></span>
         </div>
         <div class="pane-shell pane-shell--rest">
-          <PreviewPane />
+          {#if store.splitPrompt}
+            <SplitPromptPane prompt={store.splitPrompt} />
+          {:else}
+            <PreviewPane />
+          {/if}
         </div>
       {/if}
     </div>

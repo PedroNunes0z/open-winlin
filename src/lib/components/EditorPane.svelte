@@ -3,12 +3,8 @@
   import {
     AlertTriangle,
     CheckCircle2,
-    ChevronDown,
-    ChevronUp,
     FileText,
-    Search,
     Sparkles,
-    X,
   } from '@lucide/svelte';
   import { ai } from '$lib/ai-state.svelte';
   import { editor } from '$lib/editor.svelte';
@@ -26,11 +22,13 @@
   import { markdownEditTokens, type MarkdownEditKind, type MarkdownEditToken } from '$lib/markdown-edit';
   import { modals } from '$lib/modals.svelte';
   import { aiCancel, aiGenerate, aiGenerateStream, listenAiStream } from '$lib/native';
+  import { findMatches, replaceAllMatches, replaceSingleMatch } from '$lib/search-replace';
   import { computeSmartEdit } from '$lib/smart-edit';
   import type { CustomSelectionAction } from '$lib/types';
   import { store } from '$lib/workspace.svelte';
   import { uid } from '$lib/utils';
   import { wordbook, type WordEntry } from '$lib/wordbook.svelte';
+  import EditorFindBar from './EditorFindBar.svelte';
   import FileKindIcon from './FileKindIcon.svelte';
   import Button from './ui/Button.svelte';
   import Dialog from './ui/Dialog.svelte';
@@ -80,9 +78,9 @@
   let findQuery = $state('');
   let replaceQuery = $state('');
   let matchCase = $state(false);
+  let useRegex = $state(false);
   let findIndex = $state(0);
-  let findInput = $state<HTMLInputElement | null>(null);
-  let replaceInput = $state<HTMLInputElement | null>(null);
+  let findBar = $state<EditorFindBar | null>(null);
   let gotoOpen = $state(false);
   let gotoValue = $state('');
   let gotoInput = $state<HTMLInputElement | null>(null);
@@ -102,21 +100,10 @@
   const lineCount = $derived(Math.max(1, text.split('\n').length));
   const activeLine = $derived(text.slice(0, Math.min(caret, text.length)).split('\n').length);
   const gutterWidth = $derived(Math.max(38, 18 + String(lineCount).length * 7));
-  const matches = $derived.by(() => {
-    if (!findQuery) return [] as number[];
-    const source = matchCase ? text : text.toLowerCase();
-    const needle = matchCase ? findQuery : findQuery.toLowerCase();
-    if (!needle) return [] as number[];
-    const found: number[] = [];
-    let from = 0;
-    while (from <= source.length - needle.length) {
-      const at = source.indexOf(needle, from);
-      if (at === -1) break;
-      found.push(at);
-      from = at + Math.max(1, needle.length);
-    }
-    return found;
-  });
+  const searchOptions = $derived({ caseSensitive: matchCase, regex: useRegex });
+  const searchResult = $derived(findMatches(text, findQuery, searchOptions));
+  const matches = $derived(searchResult.matches);
+  const regexError = $derived(searchResult.error);
   const matchCount = $derived(matches.length);
   const currentMatch = $derived(matchCount ? Math.min(findIndex, matchCount - 1) : 0);
 
@@ -155,10 +142,11 @@
   const paintRanges = $derived.by(() => {
     const ranges: { start: number; end: number; cls: string }[] = [];
     if (findOpen && findQuery && matches.length) {
-      matches.forEach((offset, index) => {
+      matches.forEach((match, index) => {
+        if (match.end <= match.start) return;
         ranges.push({
-          start: offset,
-          end: offset + findQuery.length,
+          start: match.start,
+          end: match.end,
           cls: index === currentMatch ? 'hl-current' : 'hl-find',
         });
       });
@@ -538,20 +526,16 @@
     jumpToOffset(offsetAt(text, line, 1), line);
   }
 
-  function escapeRegExp(value: string): string {
-    return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  }
-
   /** Seleciona a ocorrência sem tirar o foco do campo de busca. */
   function selectMatch(index: number, focusEditor = false) {
     const el = element;
     if (!el || !matchCount) return;
     const next = ((index % matchCount) + matchCount) % matchCount;
     findIndex = next;
-    const offset = matches[next];
-    const line = text.slice(0, offset).split('\n').length;
+    const match = matches[next];
+    const line = text.slice(0, match.start).split('\n').length;
     if (focusEditor) el.focus();
-    el.setSelectionRange(offset, offset + findQuery.length);
+    el.setSelectionRange(match.start, match.end);
     scrollEditorToLine(line);
     syncSelection();
   }
@@ -566,12 +550,11 @@
     gotoOpen = false;
     const start = selection.start;
     void tick().then(() => {
-      const first = matches.findIndex((offset) => offset >= start);
+      const first = matches.findIndex((match) => match.start >= start);
       findIndex = first >= 0 ? first : 0;
       selectMatch(findIndex);
-      findInput?.focus();
-      findInput?.select();
-      if (focusReplace) replaceInput?.focus();
+      if (focusReplace) findBar?.focusReplace();
+      else findBar?.focusFind(true);
     });
   }
 
@@ -591,34 +574,36 @@
 
   function replaceCurrent() {
     const el = element;
-    if (!el || !matchCount) return;
-    const offset = matches[currentMatch];
-    el.focus();
-    el.setSelectionRange(offset, offset + findQuery.length);
-    editor.replaceSelection(replaceQuery);
-    text = editor.value();
+    if (!el || !matchCount || regexError) return;
+    const match = matches[currentMatch];
+    const next = replaceSingleMatch(text, match, findQuery, replaceQuery, searchOptions);
+    const delta = next.length - text.length;
+    const insertedLen = match.end - match.start + delta;
+    editor.setValueQuiet(next);
+    store.setContent(next);
+    text = next;
+    el.setSelectionRange(match.start, match.start + Math.max(0, insertedLen));
     void tick().then(() => {
       if (!matches.length) {
         findIndex = 0;
-        findInput?.focus();
+        findBar?.focusFind();
         return;
       }
       selectMatch(Math.min(currentMatch, matches.length - 1));
-      findInput?.focus();
+      findBar?.focusFind();
     });
   }
 
   function replaceAll() {
-    if (!findQuery || !matches.length) return;
-    const expression = new RegExp(escapeRegExp(findQuery), matchCase ? 'g' : 'gi');
-    const count = matches.length;
-    const next = text.replace(expression, () => replaceQuery);
-    editor.setValueQuiet(next);
-    store.setContent(next);
-    text = next;
+    if (!findQuery || !matches.length || regexError) return;
+    const res = replaceAllMatches(text, findQuery, replaceQuery, searchOptions);
+    if (res.error || !res.count) return;
+    editor.setValueQuiet(res.content);
+    store.setContent(res.content);
+    text = res.content;
     findIndex = 0;
-    void tick().then(() => findInput?.focus());
-    store.notify(`${count} ${count === 1 ? 'ocorrência substituída' : 'ocorrências substituídas'}.`);
+    void tick().then(() => findBar?.focusFind());
+    store.notify(`${res.count} ${res.count === 1 ? 'ocorrência substituída' : 'ocorrências substituídas'}.`);
   }
 
   /** Alt+Shift+F: formata o documento inteiro conforme a linguagem do arquivo. */
@@ -698,37 +683,6 @@
     element?.focus();
   }
 
-  function onFindKey(event: KeyboardEvent) {
-    if (event.key === 'Enter') {
-      event.preventDefault();
-      if (event.shiftKey) prevMatch();
-      else nextMatch();
-      return;
-    }
-    if (event.key === 'Escape') {
-      event.preventDefault();
-      closeFind();
-      return;
-    }
-    if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'h') {
-      event.preventDefault();
-      findReplace = true;
-      void tick().then(() => replaceInput?.focus());
-    }
-  }
-
-  function onReplaceKey(event: KeyboardEvent) {
-    if (event.key === 'Enter') {
-      event.preventDefault();
-      replaceCurrent();
-      return;
-    }
-    if (event.key === 'Escape') {
-      event.preventDefault();
-      closeFind();
-    }
-  }
-
   function onGotoKey(event: KeyboardEvent) {
     if (event.key === 'Enter') {
       event.preventDefault();
@@ -767,6 +721,11 @@
 
   function toggleCase() {
     matchCase = !matchCase;
+    resetFind();
+  }
+
+  function toggleRegex() {
+    useRegex = !useRegex;
     resetFind();
   }
 
@@ -1231,95 +1190,25 @@
 
     <div class="editor-wrap">
       {#if findOpen}
-        <div class="find-panel" role="search" aria-label="Localizar e substituir">
-          <div class="find-row">
-            <Search size={13} strokeWidth={1.8} />
-            <input
-              bind:this={findInput}
-              class="find-input"
-              type="text"
-              placeholder="Localizar"
-              aria-label="Localizar"
-              bind:value={findQuery}
-              oninput={resetFind}
-              onkeydown={onFindKey}
-            />
-            <span class="find-count" aria-live="polite">
-              {matchCount ? `${currentMatch + 1}/${matchCount}` : '0/0'}
-            </span>
-            <button
-              type="button"
-              class="find-icon find-case"
-              class:active={matchCase}
-              aria-pressed={matchCase}
-              title="Diferenciar maiúsculas e minúsculas"
-              onclick={toggleCase}
-            >
-              Aa
-            </button>
-            <button
-              type="button"
-              class="find-icon"
-              title="Ocorrência anterior"
-              aria-label="Ocorrência anterior"
-              disabled={!matchCount}
-              onclick={prevMatch}
-            >
-              <ChevronUp size={13} strokeWidth={2} />
-            </button>
-            <button
-              type="button"
-              class="find-icon"
-              title="Próxima ocorrência"
-              aria-label="Próxima ocorrência"
-              disabled={!matchCount}
-              onclick={nextMatch}
-            >
-              <ChevronDown size={13} strokeWidth={2} />
-            </button>
-            <button
-              type="button"
-              class="find-icon"
-              title="Fechar"
-              aria-label="Fechar busca"
-              onclick={closeFind}
-            >
-              <X size={13} strokeWidth={2} />
-            </button>
-          </div>
-
-          {#if findReplace}
-            <div class="find-row">
-              <input
-                bind:this={replaceInput}
-                class="find-input"
-                type="text"
-                placeholder="Substituir por"
-                aria-label="Substituir por"
-                bind:value={replaceQuery}
-                onkeydown={onReplaceKey}
-              />
-              <button
-                type="button"
-                class="find-action"
-                disabled={!matchCount}
-                onclick={replaceCurrent}
-                title="Substituir esta ocorrência (Enter)"
-              >
-                Substituir
-              </button>
-              <button
-                type="button"
-                class="find-action"
-                disabled={!matchCount}
-                onclick={replaceAll}
-                title="Substituir todas as ocorrências"
-              >
-                Tudo
-              </button>
-            </div>
-          {/if}
-        </div>
+        <EditorFindBar
+          bind:this={findBar}
+          bind:findQuery
+          bind:replaceQuery
+          bind:matchCase
+          bind:useRegex
+          bind:findReplace
+          {matchCount}
+          {currentMatch}
+          {regexError}
+          onResetFind={resetFind}
+          onPrev={prevMatch}
+          onNext={nextMatch}
+          onClose={closeFind}
+          onToggleCase={toggleCase}
+          onToggleRegex={toggleRegex}
+          onReplaceCurrent={replaceCurrent}
+          onReplaceAll={replaceAll}
+        />
       {/if}
 
       {#if gotoOpen}
@@ -1918,7 +1807,6 @@
     box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--marker) 55%, #7a5200);
   }
 
-  .find-panel,
   .goto-panel {
     position: absolute;
     top: 10px;
@@ -1929,104 +1817,6 @@
     border-radius: 8px;
     background: var(--surface);
     box-shadow: 0 14px 32px -20px rgb(20 24 20 / 0.6);
-  }
-
-  .find-panel {
-    width: min(360px, calc(100% - 28px));
-    display: flex;
-    flex-direction: column;
-    gap: 4px;
-  }
-
-  .find-row {
-    display: flex;
-    align-items: center;
-    gap: 4px;
-    min-width: 0;
-    color: var(--muted-foreground);
-  }
-
-  .find-input {
-    flex: 1;
-    min-width: 0;
-    padding: 5px 7px;
-    border: 1px solid var(--border);
-    border-radius: 5px;
-    background: var(--surface-2);
-    color: var(--foreground);
-    font-family: var(--font-mono);
-    font-size: 11.5px;
-  }
-
-  .find-input:focus {
-    outline: none;
-    border-color: var(--accent);
-    background: var(--surface);
-  }
-
-  .find-count {
-    flex: none;
-    min-width: 38px;
-    text-align: right;
-    font-family: var(--font-mono);
-    font-size: 9.5px;
-    color: var(--muted-foreground);
-  }
-
-  .find-icon {
-    flex: none;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    width: 22px;
-    height: 22px;
-    border-radius: 4px;
-    color: var(--muted-foreground);
-  }
-
-  .find-icon:hover:not(:disabled) {
-    background: var(--accent-soft);
-    color: var(--accent);
-  }
-
-  .find-icon:disabled {
-    opacity: 0.35;
-  }
-
-  .find-case {
-    width: auto;
-    padding: 0 5px;
-    font-family: var(--font-mono);
-    font-size: 10px;
-    letter-spacing: -0.02em;
-  }
-
-  .find-case.active {
-    background: var(--accent-soft);
-    color: var(--accent);
-  }
-
-  .find-action {
-    flex: none;
-    padding: 5px 8px;
-    border: 1px solid var(--border);
-    border-radius: 5px;
-    font-size: 10.5px;
-    color: var(--foreground);
-    white-space: nowrap;
-  }
-
-  .find-action:hover:not(:disabled) {
-    border-color: var(--border-strong);
-    background: var(--accent-soft);
-    color: var(--accent);
-  }
-
-  .find-action:disabled {
-    opacity: 0.45;
-  }
-
-  .goto-panel {
     display: flex;
     align-items: center;
     gap: 7px;
@@ -2042,14 +1832,19 @@
   .goto-input {
     width: 72px;
     flex: none;
+    padding: 5px 7px;
+    border: 1px solid var(--border);
+    border-radius: 5px;
+    background: var(--surface-2);
+    color: var(--foreground);
+    font-family: var(--font-mono);
+    font-size: 11.5px;
   }
 
-  @media (max-width: 640px) {
-    .find-panel {
-      left: 8px;
-      right: 8px;
-      width: auto;
-    }
+  .goto-input:focus {
+    outline: none;
+    border-color: var(--accent);
+    background: var(--surface);
   }
 
   /* A lista abre acima do cursor, ancorada na posição medida do caret. */

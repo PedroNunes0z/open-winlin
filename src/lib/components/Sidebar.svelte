@@ -15,20 +15,16 @@
     LayoutGrid,
     Pencil,
     Plus,
-    RefreshCw,
-    RotateCcw,
     Sparkles,
     StickyNote,
     Terminal,
     Trash2,
-    X,
   } from '@lucide/svelte';
   import { tick } from 'svelte';
   import { clickOutside } from '$lib/actions';
   import { fileKind, stripFileExtension } from '$lib/formats';
   import { modals, type LibraryKind } from '$lib/modals.svelte';
-  import { openExternal, normalizeExternalUrl, pickFolderPath, revealPath, revealProjectFolder } from '$lib/native';
-  import { folderLabels } from '$lib/normalize';
+  import { openExternal, normalizeExternalUrl, revealProjectFolder } from '$lib/native';
   import { skills } from '$lib/skills.svelte';
   import { store } from '$lib/workspace.svelte';
   import { formatBytes } from '$lib/utils';
@@ -36,6 +32,8 @@
   import type { PromptOutlineRow } from '$lib/prompt-tree';
   import AttachmentThumb from './AttachmentThumb.svelte';
   import FileKindIcon from './FileKindIcon.svelte';
+  import SidebarReferenceFolders from './SidebarReferenceFolders.svelte';
+  import SidebarTrash from './SidebarTrash.svelte';
   import ContextMenu from './ui/ContextMenu.svelte';
   import type { ContextMenuItem } from './ui/ContextMenu.svelte';
 
@@ -429,20 +427,6 @@
     await store.addAttachments(files);
   }
 
-  const referenceFolders = $derived.by(() => {
-    const labels = folderLabels(project.folders);
-    return project.folders.map((folder, index) => ({
-      path: folder.path,
-      label: labels[index],
-      count: folder.files.length,
-    }));
-  });
-
-  async function pickFolder() {
-    const folder = await pickFolderPath();
-    if (folder) await store.addFolder(folder);
-  }
-
   /** Abre um item da biblioteca e avisa quando o endereço não serve. */
   async function openLink(url: string, label: string) {
     if (!normalizeExternalUrl(url)) {
@@ -690,64 +674,7 @@
       {/if}
     </section>
 
-    <section class="group" aria-label="Pastas de referência">
-      <div class="group-head">
-        <span class="group-label">Pastas de referência</span>
-        <button
-          type="button"
-          class="icon-btn"
-          title="Adicionar pasta de referência para usar com @"
-          aria-label="Adicionar pasta de referência"
-          onclick={() => void pickFolder()}
-        >
-          <FolderPlus size={13} strokeWidth={1.8} />
-        </button>
-      </div>
-      {#if referenceFolders.length === 0}
-        <p class="empty-hint">
-          Adicione pastas do computador para mencionar os arquivos delas com <kbd>@</kbd>.
-        </p>
-      {:else}
-        <ul class="list">
-          {#each referenceFolders as refFolder (refFolder.path)}
-            <li class="row">
-              <button
-                type="button"
-                class="row-main"
-                title={`${refFolder.path} (${refFolder.count} ${refFolder.count === 1 ? 'arquivo' : 'arquivos'})`}
-                onclick={() => void revealPath(refFolder.path)}
-              >
-                <span class="row-icon">
-                  <FolderOpen size={13} strokeWidth={1.7} />
-                </span>
-                <span class="row-name">{refFolder.label}</span>
-                <span class="ref-count">{refFolder.count}</span>
-              </button>
-              <div class="row-actions">
-                <button
-                  type="button"
-                  class="icon-btn"
-                  title={`Atualizar os arquivos de ${refFolder.label}`}
-                  aria-label={`Atualizar os arquivos de ${refFolder.label}`}
-                  onclick={() => void store.refreshFolder(refFolder.path)}
-                >
-                  <RefreshCw size={12} strokeWidth={1.7} />
-                </button>
-                <button
-                  type="button"
-                  class="icon-btn"
-                  title={`Remover ${refFolder.label}`}
-                  aria-label={`Remover ${refFolder.label}`}
-                  onclick={() => store.removeFolder(refFolder.path)}
-                >
-                  <X size={12} strokeWidth={1.7} />
-                </button>
-              </div>
-            </li>
-          {/each}
-        </ul>
-      {/if}
-    </section>
+    <SidebarReferenceFolders />
 
     <section
       class="group group--drop"
@@ -925,6 +852,7 @@
         {/each}
       </ul>
     </section>
+    <SidebarTrash />
   </div>
 
   <div class="foot">
@@ -934,21 +862,6 @@
     </div>
     <div class="storage-track" aria-hidden="true">
       <div class="storage-fill" style:width={`${Math.max(1.5, storagePercent)}%`}></div>
-    </div>
-    <div class="foot-actions">
-      <button
-        type="button"
-        class="link-btn"
-        onclick={() =>
-          modals.ask({
-            title: 'Restaurar o exemplo?',
-            message: 'O workspace atual será substituído pelo projeto de demonstração.',
-            confirmLabel: 'Restaurar exemplo',
-            action: () => store.reset(),
-          })}
-      >
-        <RotateCcw size={12} strokeWidth={1.7} /> Restaurar exemplo
-      </button>
     </div>
   </div>
 </aside>
@@ -1015,13 +928,6 @@
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-  }
-
-  .ref-count {
-    font-family: var(--font-mono);
-    font-size: 10px;
-    color: var(--muted-foreground);
-    flex: none;
   }
 
   .icon-btn {
@@ -1457,26 +1363,5 @@
     height: 100%;
     background: var(--accent);
     border-radius: 2px;
-  }
-
-  .foot-actions {
-    display: flex;
-    flex-direction: column;
-    align-items: flex-start;
-    gap: 3px;
-    margin-top: 9px;
-  }
-
-  .link-btn {
-    display: inline-flex;
-    align-items: center;
-    gap: 5px;
-    font-size: 11px;
-    color: var(--muted-foreground);
-    padding: 2px 0;
-  }
-
-  .link-btn:hover {
-    color: var(--accent);
   }
 </style>

@@ -77,6 +77,7 @@ class WorkspaceStore {
   paletteOpen = $state(false);
   sidebarOpen = $state(true);
   previewVisible = $state(true);
+  splitPromptId = $state<string | null>(null);
   split = $state(52);
   toasts = $state<Toast[]>([]);
   closedTabs = $state<string[]>([]);
@@ -98,6 +99,11 @@ class WorkspaceStore {
 
   get prompt(): Prompt | undefined {
     return this.project.prompts.find((prompt) => prompt.id === this.data.activePromptId);
+  }
+
+  get splitPrompt(): Prompt | undefined {
+    if (!this.splitPromptId) return undefined;
+    return this.project.prompts.find((prompt) => prompt.id === this.splitPromptId);
   }
 
   get tabs(): Prompt[] {
@@ -228,6 +234,10 @@ class WorkspaceStore {
       return;
     }
     if (folder.parentId === target) return;
+    if (this.#folderTaken(target, folder.name, folderId)) {
+      this.notify(`Já existe a pasta "${folder.name}" em ${this.#folderLabel(target)}.`, 'error');
+      return;
+    }
     folder.parentId = target;
     this.save();
     this.notify(`Pasta "${folder.name}" movida para ${this.#folderLabel(target)}.`);
@@ -390,6 +400,7 @@ class WorkspaceStore {
       tasks: [],
       notes: [],
       activeNoteId: null,
+      trash: [],
     };
     this.data.projects.push(project);
     this.selectProject(project.id);
@@ -402,6 +413,7 @@ class WorkspaceStore {
     this.data.activeProjectId = id;
     this.data.activePromptId = project.prompts[0]?.id ?? '';
     this.data.openTabs = project.prompts.map((prompt) => prompt.id).slice(0, 4);
+    this.splitPromptId = null;
     this.view = 'editor';
     this.activeAttachmentId = null;
     this.save();
@@ -463,6 +475,7 @@ class WorkspaceStore {
       })),
       notes,
       activeNoteId: source.activeNoteId ? (noteMap.get(source.activeNoteId) ?? null) : null,
+      trash: [],
     };
 
     this.data.projects.push(copy);
@@ -609,6 +622,7 @@ class WorkspaceStore {
               ides: project.ides,
               websites: project.websites,
               activeNoteId: project.activeNoteId,
+              trash: project.trash,
               attachments: project.attachments.map((attachment) => ({
                 id: attachment.id,
                 name: attachment.name,
@@ -946,14 +960,62 @@ class WorkspaceStore {
   }
 
   deletePrompt(id: string): void {
+    const target = this.project.prompts.find((prompt) => prompt.id === id);
+    if (!target) return;
+    const folderTrail = this.promptFolderPath(target.folderId);
     this.project.prompts = this.project.prompts.filter((prompt) => prompt.id !== id);
+    this.project.trash = [
+      { prompt: { ...target }, deletedAt: nowIso(), folderTrail },
+      ...this.project.trash.filter((entry) => entry.prompt.id !== id),
+    ].slice(0, 50);
     this.data.openTabs = this.data.openTabs.filter((tabId) => tabId !== id);
     this.data.pinnedTabs = this.data.pinnedTabs.filter((tabId) => tabId !== id);
     this.closedTabs = this.closedTabs.filter((tabId) => tabId !== id);
     if (this.data.activePromptId === id) {
       this.data.activePromptId = this.data.openTabs[0] ?? '';
     }
+    if (this.splitPromptId === id) {
+      this.splitPromptId = null;
+    }
     this.save();
+    this.notify(`"${target.name}" movido para a lixeira.`);
+  }
+
+  restoreTrashedPrompt(id: string): void {
+    const entry = this.project.trash.find((item) => item.prompt.id === id);
+    if (!entry) return;
+    this.project.trash = this.project.trash.filter((item) => item.prompt.id !== id);
+    const folderId = this.#folderOrRoot(entry.prompt.folderId);
+    const restored: Prompt = {
+      ...entry.prompt,
+      folderId,
+      updatedAt: nowIso(),
+    };
+    this.project.prompts.push(restored);
+    this.openPrompt(restored.id);
+    this.save();
+    this.notify(`"${restored.name}" restaurado.`);
+  }
+
+  undoLastDelete(): void {
+    const latest = this.project.trash[0];
+    if (!latest) return;
+    this.restoreTrashedPrompt(latest.prompt.id);
+  }
+
+  purgeTrashedPrompt(id: string): void {
+    const entry = this.project.trash.find((item) => item.prompt.id === id);
+    if (!entry) return;
+    this.project.trash = this.project.trash.filter((item) => item.prompt.id !== id);
+    this.save();
+    this.notify(`"${entry.prompt.name}" removido definitivamente.`);
+  }
+
+  emptyTrash(): void {
+    if (this.project.trash.length === 0) return;
+    this.project.trash = [];
+    this.save();
+    this.notify('Lixeira esvaziada.');
   }
 
   setContent(content: string): void {
@@ -962,6 +1024,38 @@ class WorkspaceStore {
     prompt.content = content;
     prompt.updatedAt = nowIso();
     this.save();
+  }
+
+  setPromptContent(id: string, content: string): void {
+    const prompt = this.project.prompts.find((item) => item.id === id);
+    if (!prompt || prompt.content === content) return;
+    prompt.content = content;
+    prompt.updatedAt = nowIso();
+    this.save();
+  }
+
+  openSplit(id?: string): void {
+    const prompts = this.project.prompts;
+    if (!prompts.length) return;
+    const picked =
+      (id && prompts.find((item) => item.id === id)?.id) ||
+      this.data.openTabs.find(
+        (tabId) => tabId !== this.data.activePromptId && prompts.some((item) => item.id === tabId),
+      ) ||
+      prompts.find((item) => item.id !== this.data.activePromptId)?.id ||
+      this.data.activePromptId ||
+      prompts[0].id;
+    this.splitPromptId = picked;
+    this.view = 'editor';
+  }
+
+  closeSplit(): void {
+    this.splitPromptId = null;
+  }
+
+  toggleSplit(): void {
+    if (this.splitPromptId) this.closeSplit();
+    else this.openSplit();
   }
 
   /* ---------------- anexos ---------------- */
@@ -1235,14 +1329,6 @@ class WorkspaceStore {
       this.notify('Este arquivo não é um backup válido.', 'error');
       return false;
     }
-  }
-
-  reset(): void {
-    this.data = createSeedWorkspace();
-    for (const project of this.data.projects) project.storagePath = '';
-    this.view = 'editor';
-    this.saveNow();
-    this.notify('Workspace restaurado para o exemplo.');
   }
 
   setTheme(theme: 'light' | 'dark'): void {

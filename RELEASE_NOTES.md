@@ -1,16 +1,14 @@
-**Ícones coloridos por extensão, exportação unificada e melhorias no editor e nas configurações**
+**Lixeira por projeto, busca e substituição com Regex, divisão de tela e suíte de testes**
 
-### Melhorias
+### Novidades
 
-- **Ícones de arquivo coloridos à esquerda**: as etiquetas de extensão à direita deram lugar a ícones dedicados por tipo (`.md`, `.txt`, `.csv`, `.json`, `.xml` e `.yaml`) com cores próprias para modo claro e escuro em toda a interface — barra lateral, abas, cabeçalhos do editor e da prévia, recentes, busca, barra de status e criação de arquivo.
-- **Menu de contexto no nome do projeto**: clicar com o botão direito no nome do projeto na barra lateral agora reúne **Exportar backup (.json)**, **Renomear projeto**, **Duplicar projeto**, **Pasta do projeto**, **Pasta de dados** e **Excluir projeto** (com modal de confirmação).
-- **Barra do topo mais limpa**: o tamanho do workspace e o botão de exportar backup saíram da barra superior.
-- **Pastas de referência na sidebar**: agora aparecem como uma seção própria e rolável dentro da barra lateral, com contagem de arquivos, atualização e remoção.
-- **Tela de exportação por formato**: o botão **Baixar** abre um modal para escolher o formato de saída conforme o arquivo (ex.: original, HTML, PDF, TXT, JSON ou YAML). Os botões duplicados de copiar conteúdo na prévia e o botão **Anexar** da barra de ferramentas foram removidos.
-- **Configurações refinadas**: todas as abas ganharam cartões, hierarquia e espaçamentos consistentes, e o botão duplicado de verificar atualizações foi removido.
-- **Editor com linhas de até 100 caracteres e seleção translúcida**: a largura útil das linhas do editor agora fica limitada a até 100 caracteres independentemente da largura da janela, e a seleção de texto usa destaque translúcido para manter a leitura limpa.
+- **Lixeira por projeto**: ao excluir um arquivo, ele agora vai para a seção **Lixeira** na barra lateral (salva no workspace e nos backups), com restauração em um clique, exclusão definitiva individual ou esvaziamento completo.
+- **Buscar e substituir com Regex (`.*`)**: tanto a busca no arquivo (`Ctrl+F` / `Ctrl+H`) quanto a busca no projeto agora suportam expressões regulares com grupos de captura (`$1`, `$&`), validação inline de erro e substituição literal segura quando o modo regex está desativado.
+- **Divisão de tela (dois arquivos lado a lado)**: novo botão na barra de ferramentas e opção **Abrir ao lado** no menu de contexto das abas, com seletor de arquivo, edição sincronizada, alternância de prévia em Markdown e troca rápida com o arquivo principal.
 
-### Correções
+### Melhorias e Manutenção
 
-- **Sem piscar de rolagem nos modais**: a barra de rolagem vertical não aparece mais rapidamente durante a animação de entrada dos diálogos; a rolagem agora acontece somente no corpo do modal quando o conteúdo ultrapassa a tela.
-- Removida a contagem duplicada de tokens na barra de status.
+- Removido o botão **Restaurar exemplo** e sua lógica do rodapé da barra lateral.
+- Impedida a movimentação de uma pasta por arrastar e soltar para um destino que já contenha outra pasta com o mesmo nome.
+- Adicionada suíte de testes automatizados com Vitest (`npm test`) cobrindo árvore de pastas, normalização, lixeira, criptografia, formatos, edição inteligente e busca/substituição.
+- Extraídos os subcomponentes `EditorFindBar`, `SidebarReferenceFolders`, `SidebarTrash` e `SplitPromptPane`.

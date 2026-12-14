@@ -93,6 +93,13 @@ export interface ReferenceFolder {
   files: string[];
 }
 
+export interface TrashedPrompt {
+  prompt: Prompt;
+  deletedAt: string;
+  /** Caminho legível das pastas onde o arquivo estava antes de ir para a lixeira. */
+  folderTrail: string;
+}
+
 export interface Project {
   id: string;
   name: string;
@@ -116,6 +123,7 @@ export interface Project {
   tasks: Task[];
   notes: Note[];
   activeNoteId: string | null;
+  trash: TrashedPrompt[];
 }
 
 export interface CustomSelectionAction {

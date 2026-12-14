@@ -256,6 +256,23 @@ export function normalizeWorkspace(raw: unknown): Workspace {
       tasks,
       notes,
       activeNoteId: asString(project.activeNoteId) || notes[0]?.id || null,
+      trash: (Array.isArray(project.trash) ? project.trash : [])
+        .filter((entry: any) => entry?.prompt && typeof entry.prompt === 'object')
+        .map((entry: any) => ({
+          prompt: {
+            id: asString(entry.prompt.id) || uid('prompt'),
+            name: asString(entry.prompt.name, 'arquivo.md'),
+            content: asString(entry.prompt.content),
+            folderId:
+              typeof entry.prompt.folderId === 'string' && folderIds.has(entry.prompt.folderId)
+                ? entry.prompt.folderId
+                : null,
+            createdAt: asString(entry.prompt.createdAt, nowIso()),
+            updatedAt: asString(entry.prompt.updatedAt, nowIso()),
+          },
+          deletedAt: asString(entry.deletedAt, nowIso()),
+          folderTrail: asString(entry.folderTrail),
+        })),
     });
   }
 

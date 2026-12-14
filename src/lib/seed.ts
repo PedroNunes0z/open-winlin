@@ -167,6 +167,7 @@ function seedProject(): Project {
     ],
     notes: [note],
     activeNoteId: note.id,
+    trash: [],
   };
 }
 
