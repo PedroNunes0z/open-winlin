@@ -167,6 +167,16 @@ class WorkspaceStore {
     return folder.id;
   }
 
+  /** Primeiro nome livre no nível, no estilo do VS Code: "Nova pasta", "Nova pasta 2". */
+  nextFolderName(parentId: string | null): string {
+    const parent = this.#folderOrRoot(parentId);
+    const base = 'Nova pasta';
+    if (!this.#folderTaken(parent, base)) return base;
+    let suffix = 2;
+    while (this.#folderTaken(parent, `${base} ${suffix}`)) suffix += 1;
+    return `${base} ${suffix}`;
+  }
+
   renamePromptFolder(id: string, name: string): void {
     const folder = this.project.promptFolders.find((item) => item.id === id);
     const clean = name.trim();

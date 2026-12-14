@@ -1,19 +1,10 @@
-**Pastas na lateral, configurações em seções e espelhamento no disco**
+**Criar e renomear na própria linha, como no VS Code**
 
-### Novidades
+### Melhorias
 
-- **Pastas na lateral**: a lista de arquivos agora é uma árvore, no estilo do VS Code. Crie pastas, coloque pastas dentro de pastas, arraste arquivos e pastas para reorganizar, e recolha um ramo clicando nele. Os nomes aparecem em ordem alfabética, com acentos no lugar certo.
-- **Pastas de verdade no disco**: ao sincronizar um projeto, a árvore da lateral vira subpastas dentro de `prompts/` — `Marketing/Posts/roteiro.md` é um caminho real no sistema de arquivos. Pastas que ficam vazias são removidas do disco.
-- **Configurações por seção**: o painel cresceu e agora é dividido em Aparência, Editor, Assistente, Dados, Atualizações e Sobre, com navegação fixa à esquerda em vez de uma lista longa de rolagem.
-- **Ações de arquivo no menu de contexto**: renomear, duplicar, mover e excluir saíram dos botões que apareciam ao passar o mouse e ficaram só no clique com o botão direito (ou no menu pelo teclado), junto com as ações de pasta.
+- **Nova pasta já nasce com o nome selecionado**: ao criar uma pasta — pelo botão do cabeçalho ou por "Nova subpasta" no menu de contexto — ela aparece na hora na lateral com um campo aberto e o nome pronto para trocar, em vez de um diálogo pedindo o nome antes. Enter confirma, Esc mantém o nome padrão. Se já existir uma "Nova pasta" no mesmo nível, ela vem como "Nova pasta 2", e assim por diante.
+- **Renomear sem diálogo**: F2 (ou Alt+Enter) numa linha, ou "Renomear…" no menu de contexto, abre o nome dentro da própria linha com o texto todo selecionado. Arquivos e pastas saem já renomeados ao confirmar, e um nome repetido no mesmo nível é recusado com aviso. O diálogo de renomear ficou só para o projeto.
 
 ### Correções
 
-- **Mesmo nome em pastas diferentes**: dois arquivos chamados `post.md`, um em `Marketing` e outro em `Blog`, agora convivem no disco. Antes o segundo virava `post-<id>.md`.
-- **Pasta em ciclo**: um `parentId` que voltava para a própria pasta fazia o ramo inteiro desaparecer da lateral. Agora a pasta aparece na raiz.
-- **Excluir pasta não apaga texto**: os arquivos que estavam dentro sobem para a pasta pai (ou para a raiz), com um aviso dizendo para onde foram.
-
-### Por dentro
-
-- A árvore de pastas saiu de dois lugares diferentes e virou um módulo único, usado pela lateral, pelo disco e pelos seletores de destino.
-- Nomes de pasta e de arquivo são únicos por nível, estáveis entre sincronizações — o arquivo não muda de lugar a cada gravação.
+- Ao criar uma subpasta numa pasta recolhida, a pasta-mãe abre para mostrar onde o item nasceu.

@@ -19,7 +19,6 @@
   let promptName = $state('');
   let promptKind = $state<FileKind>('md');
   let promptFolderId = $state('');
-  let newFolderName = $state('');
   let renameValue = $state('');
   let varValues = $state<Record<string, string>>({});
 
@@ -43,11 +42,7 @@
   });
 
   $effect(() => {
-    if (modals.rename) renameValue = stripFileExtension(modals.rename.value);
-  });
-
-  $effect(() => {
-    if (modals.promptFolder) newFolderName = '';
+    if (modals.rename) renameValue = modals.rename.value;
   });
 
   $effect(() => {
@@ -137,18 +132,8 @@
   function confirmRename() {
     const rename = modals.rename;
     if (!rename) return;
-    if (rename.kind === 'project') store.renameProject(rename.id, renameValue);
-    else if (rename.kind === 'folder') store.renamePromptFolder(rename.id, renameValue);
-    else store.renamePrompt(rename.id, renameValue);
+    store.renameProject(rename.id, renameValue);
     modals.rename = null;
-  }
-
-  function createFolder() {
-    const target = modals.promptFolder;
-    if (!target) return;
-    const id = store.createPromptFolder(target.parentId, newFolderName);
-    modals.promptFolder = null;
-    if (id) store.notify(`Pasta "${newFolderName.trim()}" criada.`);
   }
 
   function confirmVariables(fill: boolean) {
@@ -258,16 +243,8 @@
 <Dialog
   open={Boolean(modals.rename)}
   onclose={() => (modals.rename = null)}
-  title={modals.rename?.kind === 'project'
-    ? 'Renomear projeto'
-    : modals.rename?.kind === 'folder'
-      ? 'Renomear pasta'
-      : 'Renomear arquivo'}
-  description={modals.rename?.kind === 'project'
-    ? 'O nome aparece no topo da lateral e nos arquivos exportados.'
-    : modals.rename?.kind === 'folder'
-      ? 'O nome da pasta aparece só na lateral; os arquivos dentro dela não mudam.'
-      : 'O nome aparece na lateral e no arquivo exportado. Troque a extensão para mudar o tipo.'}
+  title="Renomear projeto"
+  description="O nome aparece no topo da lateral e nos arquivos exportados."
 >
   {#snippet children()}
     <label class="label" for="rename-value">Nome</label>
@@ -306,30 +283,6 @@
     >
       {modals.confirm?.confirmLabel ?? 'Confirmar'}
     </Button>
-  {/snippet}
-</Dialog>
-
-<Dialog
-  open={Boolean(modals.promptFolder)}
-  onclose={() => (modals.promptFolder = null)}
-  title="Nova pasta"
-  description={modals.promptFolder?.parentId
-    ? `A pasta nasce dentro de "${store.promptFolderPath(modals.promptFolder.parentId)}".`
-    : 'A pasta nasce na raiz do projeto e pode conter arquivos e outras pastas.'}
->
-  {#snippet children()}
-    <label class="label" for="new-folder-name">Nome da pasta</label>
-    <input
-      id="new-folder-name"
-      class="field"
-      bind:value={newFolderName}
-      placeholder="ex.: Marketing"
-      onkeydown={(event) => event.key === 'Enter' && createFolder()}
-    />
-  {/snippet}
-  {#snippet footer()}
-    <Button variant="ghost" onclick={() => (modals.promptFolder = null)}>Cancelar</Button>
-    <Button variant="primary" onclick={createFolder}>Criar pasta</Button>
   {/snippet}
 </Dialog>
 

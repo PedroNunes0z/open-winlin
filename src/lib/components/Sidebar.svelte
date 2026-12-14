@@ -22,6 +22,7 @@
     Trash2,
     X,
   } from '@lucide/svelte';
+  import { tick } from 'svelte';
   import { clickOutside } from '$lib/actions';
   import { fileKind, stripFileExtension } from '$lib/formats';
   import { modals, type LibraryKind } from '$lib/modals.svelte';
@@ -71,10 +72,76 @@
     setCollapsed(id, !collapsedFolders[id]);
   }
 
+  /* ---------------- criação e renomeação na própria linha ---------------- */
+
+  type TreeTarget = { type: 'file' | 'folder'; id: string };
+
+  let editing = $state<TreeTarget | null>(null);
+  let editValue = $state('');
+  let editOriginal = $state('');
+  let editInput = $state<HTMLInputElement | null>(null);
+
+  const editingRow = (target: TreeTarget) => editing?.type === target.type && editing.id === target.id;
+
+  /** Abre o nome para edição na linha, com o texto todo selecionado. */
+  async function beginEdit(target: TreeTarget, value: string) {
+    editing = target;
+    editOriginal = value;
+    editValue = value;
+    await tick();
+    const input = editInput;
+    if (!input) return;
+    input.focus();
+    input.select();
+    input.scrollIntoView({ block: 'nearest' });
+  }
+
+  function commitEdit() {
+    const target = editing;
+    if (!target) return;
+    const value = editValue.trim();
+    editing = null;
+    if (!value || value === editOriginal) return;
+    if (target.type === 'folder') store.renamePromptFolder(target.id, value);
+    else store.renamePrompt(target.id, value);
+  }
+
+  function cancelEdit() {
+    editing = null;
+  }
+
+  function startRename(target: TreeTarget) {
+    if (target.type === 'folder') {
+      const folder = project.promptFolders.find((item) => item.id === target.id);
+      if (folder) void beginEdit(target, folder.name);
+      return;
+    }
+    const prompt = project.prompts.find((item) => item.id === target.id);
+    if (prompt) void beginEdit(target, stripFileExtension(prompt.name) || prompt.name);
+  }
+
+  /** Cria a pasta com um nome livre e já deixa o nome pronto para trocar. */
+  async function createFolder(parentId: string | null) {
+    const id = store.createPromptFolder(parentId, store.nextFolderName(parentId));
+    if (!id) return;
+    if (parentId) setCollapsed(parentId, false);
+    const created = project.promptFolders.find((folder) => folder.id === id);
+    await beginEdit({ type: 'folder', id }, created?.name ?? '');
+  }
+
+  /** F2 renomeia; o menu de contexto segue no Menu e no Shift+F10. */
+  function onRowKey(event: KeyboardEvent, target: TreeTarget) {
+    if (event.key === 'F2' || (event.altKey && event.key === 'Enter')) {
+      event.preventDefault();
+      startRename(target);
+      return;
+    }
+    openMenuFromKey(event, target);
+  }
+
   /* ---------------- menu de contexto ---------------- */
 
-  type MenuTarget = { type: 'file' | 'folder'; id: string };
-  let menu = $state<{ target: MenuTarget; mode: 'main' | 'move'; x: number; y: number } | null>(null);
+  let menu = $state<{ target: TreeTarget; mode: 'main' | 'move'; x: number; y: number } | null>(null);
 
   const menuPrompt = $derived(
     menu?.target.type === 'file' ? project.prompts.find((item) => item.id === menu?.target.id) : undefined,
@@ -125,14 +192,14 @@
     return [];
   });
 
-  function openMenu(event: MouseEvent, target: MenuTarget) {
+  function openMenu(event: MouseEvent, target: TreeTarget) {
     event.preventDefault();
     event.stopPropagation();
     menu = { target, mode: 'main', x: event.clientX, y: event.clientY };
   }
 
   /** Abre o menu pelo teclado (Menu ou Shift+F10), ancorado na linha. */
-  function openMenuFromKey(event: KeyboardEvent, target: MenuTarget) {
+  function openMenuFromKey(event: KeyboardEvent, target: TreeTarget) {
     if (event.key !== 'ContextMenu' && !(event.shiftKey && event.key === 'F10')) return;
     event.preventDefault();
     const rect = (event.currentTarget as HTMLElement).getBoundingClientRect();
@@ -164,7 +231,7 @@
     menu = null;
     if (target.type === 'file' && prompt) {
       if (id === 'open') store.openPrompt(prompt.id);
-      else if (id === 'rename') modals.rename = { kind: 'prompt', id: prompt.id, value: prompt.name };
+      else if (id === 'rename') startRename(target);
       else if (id === 'duplicate') store.duplicatePrompt(prompt.id);
       else if (id === 'delete') modals.askDeletePrompt(prompt.name, () => store.deletePrompt(prompt.id));
       return;
@@ -173,9 +240,9 @@
       if (id === 'new-file') {
         newFile(folder.id);
       } else if (id === 'new-folder') {
-        modals.promptFolder = { parentId: folder.id };
+        void createFolder(folder.id);
       } else if (id === 'rename') {
-        modals.rename = { kind: 'folder', id: folder.id, value: folder.name };
+        startRename(target);
       } else if (id === 'delete') {
         modals.askDeleteFolder(folder.name, () => store.deletePromptFolder(folder.id));
       }
@@ -185,7 +252,7 @@
   /* ---------------- arrastar para mover ---------------- */
 
   const PROMPT_DRAG = 'application/x-winlin-prompt';
-  let draggedItem = $state<MenuTarget | null>(null);
+  let draggedItem = $state<TreeTarget | null>(null);
   let dropFolderId = $state<string | null>(null);
   let rootDropActive = $state(false);
 
@@ -199,12 +266,12 @@
     rootDropActive = false;
   }
 
-  function moveItem(target: MenuTarget, destination: string | null) {
+  function moveItem(target: TreeTarget, destination: string | null) {
     if (target.type === 'file') store.movePromptToFolder(target.id, destination);
     else store.movePromptFolder(target.id, destination);
   }
 
-  function onItemDragStart(event: DragEvent, target: MenuTarget) {
+  function onItemDragStart(event: DragEvent, target: TreeTarget) {
     draggedItem = target;
     if (!event.dataTransfer) return;
     event.dataTransfer.effectAllowed = 'move';
@@ -216,11 +283,11 @@
     clearDrag();
   }
 
-  function readDrag(event: DragEvent): MenuTarget | null {
+  function readDrag(event: DragEvent): TreeTarget | null {
     const raw = event.dataTransfer?.getData(PROMPT_DRAG);
     if (!raw) return null;
     try {
-      const parsed = JSON.parse(raw) as MenuTarget;
+      const parsed = JSON.parse(raw) as TreeTarget;
       return parsed?.id && (parsed.type === 'file' || parsed.type === 'folder') ? parsed : null;
     } catch {
       return null;
@@ -359,7 +426,7 @@
         class="icon-btn"
         title="Renomear projeto"
         aria-label="Renomear projeto"
-        onclick={() => (modals.rename = { kind: 'project', id: project.id, value: project.name })}
+        onclick={() => (modals.rename = { id: project.id, value: project.name })}
       >
         <Pencil size={13} strokeWidth={1.7} />
       </button>
@@ -463,7 +530,7 @@
           class="icon-btn"
           title="Nova pasta"
           aria-label="Nova pasta"
-          onclick={() => (modals.promptFolder = { parentId: null })}
+          onclick={() => void createFolder(null)}
         >
           <FolderPlus size={13} strokeWidth={1.8} />
         </button>
@@ -483,9 +550,47 @@
         </p>
       {/if}
 
+      {#snippet folderGlyphs(open: boolean)}
+        <span class="twisty">
+          {#if open}
+            <ChevronDown size={11} strokeWidth={2} />
+          {:else}
+            <ChevronRight size={11} strokeWidth={2} />
+          {/if}
+        </span>
+        <span class="row-icon">
+          {#if open}
+            <FolderOpen size={13} strokeWidth={1.7} />
+          {:else}
+            <Folder size={13} strokeWidth={1.7} />
+          {/if}
+        </span>
+      {/snippet}
+
+      {#snippet nameInput(ariaLabel: string)}
+        <input
+          class="row-input"
+          bind:this={editInput}
+          bind:value={editValue}
+          aria-label={ariaLabel}
+          spellcheck="false"
+          onkeydown={(event) => {
+            if (event.key === 'Enter') {
+              event.preventDefault();
+              commitEdit();
+            } else if (event.key === 'Escape') {
+              event.preventDefault();
+              cancelEdit();
+            }
+          }}
+          onblur={commitEdit}
+        />
+      {/snippet}
+
       {#snippet fileRow(prompt: Prompt, depth: number)}
         {@const promptKind = fileKind(prompt.name)}
         {@const promptPath = store.promptFolderPath(prompt.folderId)}
+        {@const target = { type: 'file' as const, id: prompt.id }}
         <li
           class="tree-row"
           role="treeitem"
@@ -493,27 +598,37 @@
           data-active={store.data.activePromptId === prompt.id}
           data-dragging={draggedItem?.type === 'file' && draggedItem.id === prompt.id}
           style:--depth={depth}
-          draggable="true"
-          ondragstart={(event) => onItemDragStart(event, { type: 'file', id: prompt.id })}
+          draggable={!editingRow(target)}
+          ondragstart={(event) => onItemDragStart(event, target)}
           ondragend={onItemDragEnd}
         >
-          <button
-            type="button"
-            class="tree-main"
-            onclick={() => store.openPrompt(prompt.id)}
-            oncontextmenu={(event) => openMenu(event, { type: 'file', id: prompt.id })}
-            onkeydown={(event) => openMenuFromKey(event, { type: 'file', id: prompt.id })}
-            title={promptPath
-              ? `${prompt.name} · ${promptPath}`
-              : `${prompt.name} — clique com o botão direito para as opções`}
-          >
-            <span class="twisty" aria-hidden="true"></span>
-            <span class="row-icon">
-              <FileText size={13} strokeWidth={1.7} />
-            </span>
-            <span class="row-name">{stripFileExtension(prompt.name) || prompt.name}</span>
-            <FileKindBadge kind={promptKind} />
-          </button>
+          {#if editingRow(target)}
+            <div class="tree-main">
+              <span class="twisty" aria-hidden="true"></span>
+              <span class="row-icon">
+                <FileText size={13} strokeWidth={1.7} />
+              </span>
+              {@render nameInput(`Nome do arquivo ${prompt.name}`)}
+            </div>
+          {:else}
+            <button
+              type="button"
+              class="tree-main"
+              onclick={() => store.openPrompt(prompt.id)}
+              oncontextmenu={(event) => openMenu(event, target)}
+              onkeydown={(event) => onRowKey(event, target)}
+              title={promptPath
+                ? `${prompt.name} · ${promptPath}`
+                : `${prompt.name} — clique com o botão direito para as opções`}
+            >
+              <span class="twisty" aria-hidden="true"></span>
+              <span class="row-icon">
+                <FileText size={13} strokeWidth={1.7} />
+              </span>
+              <span class="row-name">{stripFileExtension(prompt.name) || prompt.name}</span>
+              <FileKindBadge kind={promptKind} />
+            </button>
+          {/if}
         </li>
       {/snippet}
 
@@ -523,6 +638,7 @@
             {#if row.type === 'folder'}
               {@const folderId = row.folder.id}
               {@const collapsed = collapsedFolders[folderId]}
+              {@const target = { type: 'folder' as const, id: folderId }}
               <li
                 class="tree-row"
                 role="treeitem"
@@ -531,8 +647,8 @@
                 data-drop={dropFolderId === folderId}
                 data-dragging={draggedItem?.type === 'folder' && draggedItem.id === folderId}
                 style:--depth={row.depth}
-                draggable="true"
-                ondragstart={(event) => onItemDragStart(event, { type: 'folder', id: folderId })}
+                draggable={!editingRow(target)}
+                ondragstart={(event) => onItemDragStart(event, target)}
                 ondragend={onItemDragEnd}
                 ondragover={(event) => onFolderDragOver(event, folderId)}
                 ondragleave={() => {
@@ -540,30 +656,24 @@
                 }}
                 ondrop={(event) => onFolderDrop(event, folderId)}
               >
-                <button
-                  type="button"
-                  class="tree-main"
-                  onclick={() => toggleFolder(folderId)}
-                  oncontextmenu={(event) => openMenu(event, { type: 'folder', id: folderId })}
-                  onkeydown={(event) => openMenuFromKey(event, { type: 'folder', id: folderId })}
-                  title={store.promptFolderPath(folderId)}
-                >
-                  <span class="twisty">
-                    {#if collapsed}
-                      <ChevronRight size={11} strokeWidth={2} />
-                    {:else}
-                      <ChevronDown size={11} strokeWidth={2} />
-                    {/if}
-                  </span>
-                  <span class="row-icon">
-                    {#if collapsed}
-                      <Folder size={13} strokeWidth={1.7} />
-                    {:else}
-                      <FolderOpen size={13} strokeWidth={1.7} />
-                    {/if}
-                  </span>
-                  <span class="row-name">{row.folder.name}</span>
-                </button>
+                {#if editingRow(target)}
+                  <div class="tree-main">
+                    {@render folderGlyphs(!collapsed)}
+                    {@render nameInput(`Nome da pasta ${row.folder.name}`)}
+                  </div>
+                {:else}
+                  <button
+                    type="button"
+                    class="tree-main"
+                    onclick={() => toggleFolder(folderId)}
+                    oncontextmenu={(event) => openMenu(event, target)}
+                    onkeydown={(event) => onRowKey(event, target)}
+                    title={store.promptFolderPath(folderId)}
+                  >
+                    {@render folderGlyphs(!collapsed)}
+                    <span class="row-name">{row.folder.name}</span>
+                  </button>
+                {/if}
               </li>
             {:else}
               {@render fileRow(row.prompt, row.depth)}
@@ -1183,6 +1293,25 @@
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+  }
+
+  /* Nome em edição na própria linha (criar ou renomear), como no VS Code. */
+  .row-input {
+    flex: 1;
+    min-width: 0;
+    height: 20px;
+    padding: 0 4px;
+    border: 1px solid var(--accent);
+    border-radius: 3px;
+    background: var(--surface);
+    color: var(--foreground);
+    font: inherit;
+    font-size: 12.5px;
+    outline: none;
+  }
+
+  .row-input:focus {
+    box-shadow: 0 0 0 2px var(--accent-soft);
   }
 
   .row-main :global(.file-kind-badge) {
