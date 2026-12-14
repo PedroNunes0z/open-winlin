@@ -3,7 +3,7 @@
   import { fileKind } from '$lib/formats';
   import { store } from '$lib/workspace.svelte';
   import { countWords, estimateTokens } from '$lib/utils';
-  import FileKindBadge from './FileKindBadge.svelte';
+  import FileKindIcon from './FileKindIcon.svelte';
 
   const content = $derived(store.prompt?.content ?? '');
   const kind = $derived(store.prompt ? fileKind(store.prompt.name) : null);
@@ -29,18 +29,14 @@
 <footer class="statusbar app-chrome">
   <span class="status-item status-item--strong">{store.project.name}</span>
   <span class="sep">/</span>
-  <span class="status-item">{store.prompt?.name ?? 'nenhum arquivo'}</span>
   {#if kind}
-    <FileKindBadge {kind} />
+    <FileKindIcon {kind} size={13} />
   {/if}
+  <span class="status-item">{store.prompt?.name ?? 'nenhum arquivo'}</span>
   <span class="spacer"></span>
   <span class="status-item">{words} {words === 1 ? 'palavra' : 'palavras'}</span>
   <span class="sep">·</span>
   <span class="status-item">{chars} caracteres</span>
-  <span class="sep">·</span>
-  <span class="status-item" title="Estimativa aproximada de tokens para modelos de IA">
-    ~{tokens.toLocaleString('pt-BR')} {tokens === 1 ? 'token' : 'tokens'}
-  </span>
   <span class="sep">·</span>
   <span
     class="status-item"

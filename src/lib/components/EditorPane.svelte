@@ -31,7 +31,7 @@
   import { store } from '$lib/workspace.svelte';
   import { uid } from '$lib/utils';
   import { wordbook, type WordEntry } from '$lib/wordbook.svelte';
-  import FileKindBadge from './FileKindBadge.svelte';
+  import FileKindIcon from './FileKindIcon.svelte';
   import Button from './ui/Button.svelte';
   import Dialog from './ui/Dialog.svelte';
 
@@ -1188,8 +1188,8 @@
 
     {#if prompt}
       <span class="pane-file" title={prompt.name}>
+        <FileKindIcon {kind} size={14} />
         <span class="pane-name">{stripFileExtension(prompt.name) || prompt.name}</span>
-        <FileKindBadge kind={kind} />
       </span>
 
       {#if info.structured}
@@ -1368,7 +1368,7 @@
             class="highlight-inner"
             class:syntax={preformatOn}
             class:composing
-            style="width: {editorWidth}px; transform: translate(-{scrollLeft}px, -{scrollTop}px);"
+            style="width: {editorWidth}px; padding-right: max(26px, calc({editorWidth}px - 100ch - 26px)); transform: translate(-{scrollLeft}px, -{scrollTop}px);"
           >
             {#each overlaySegments as segment}
               <span class={segment.cls}>{segment.text}</span>
@@ -1382,6 +1382,7 @@
         bind:value={text}
         bind:clientWidth={editorWidth}
         class="editor"
+        style:padding-right="max(26px, calc({editorWidth}px - 100ch - 26px))"
         data-preformat={preformatOn ? 'true' : 'false'}
         spellcheck="false"
         autocapitalize="off"
@@ -1896,7 +1897,6 @@
     color: var(--border-strong);
   }
 
-  .highlight-inner .hl-selection,
   .highlight-inner .hl-find,
   .highlight-inner .hl-current {
     color: #1a1c16;
@@ -1904,7 +1904,9 @@
   }
 
   .highlight-inner .hl-selection {
-    background: color-mix(in srgb, var(--marker) 55%, transparent);
+    background: color-mix(in srgb, var(--accent) 26%, transparent);
+    color: inherit;
+    border-radius: 2px;
   }
 
   .highlight-inner .hl-find {

@@ -8,7 +8,6 @@
     Eye,
     EyeOff,
     FilePlus2,
-    FileText,
     Heading,
     History,
     Italic,
@@ -16,7 +15,6 @@
     List,
     PanelLeft,
     PanelLeftClose,
-    Paperclip,
     Pin,
     Plus,
     Quote,
@@ -28,13 +26,11 @@
   import { editor, type FormatKind } from '$lib/editor.svelte';
   import { fileKind, fileKindInfo, stripFileExtension, type FileKind } from '$lib/formats';
   import { modals } from '$lib/modals.svelte';
-  import { saveTextAs } from '$lib/native';
   import { store } from '$lib/workspace.svelte';
-  import { slugFileName } from '$lib/utils';
   import AttachmentView from './AttachmentView.svelte';
   import BoardView from './BoardView.svelte';
   import EditorPane from './EditorPane.svelte';
-  import FileKindBadge from './FileKindBadge.svelte';
+  import FileKindIcon from './FileKindIcon.svelte';
   import NotesView from './NotesView.svelte';
   import PreviewPane from './PreviewPane.svelte';
   import SkillsView from './SkillsView.svelte';
@@ -110,11 +106,9 @@
     await copyActivePrompt();
   }
 
-  async function download() {
-    const current = store.prompt;
-    if (!current) return;
-    const saved = await saveTextAs(current.content, slugFileName(current.name));
-    if (saved) store.notify(`Arquivo salvo em ${saved}.`);
+  function openExport() {
+    if (!store.prompt) return;
+    modals.exportPrompt = true;
   }
 
   /** "agora", "12 min", "3 h" ou a data, em pt-BR. */
@@ -129,12 +123,6 @@
     const days = Math.round(hours / 24);
     if (days < 7) return `${days} d`;
     return new Date(iso).toLocaleDateString('pt-BR', { day: '2-digit', month: 'short' });
-  }
-
-  /** Escolhe arquivos no disco e deixa a referência pronta no texto. */
-  async function attachFiles() {
-    const added = await store.addAttachmentsFromDisk();
-    for (const name of added) editor.insert(`@${name}`);
   }
 
   function startDrag(event: PointerEvent) {
@@ -287,8 +275,8 @@
             onclick={() => store.openPrompt(tab.id)}
             title={pinned ? `${tab.name} (fixada)` : tab.name}
           >
+            <FileKindIcon kind={tabKind} size={14} />
             <span class="tab-name">{stripFileExtension(tab.name) || tab.name}</span>
-            <FileKindBadge kind={tabKind} />
           </button>
           {#if pinned}
             <button
@@ -469,22 +457,11 @@
     </div>
 
     <div class="group group--right">
-      {#if textTools}
-        <button
-          type="button"
-          class="tool-btn"
-          title="Anexar arquivos e referenciar"
-          onclick={() => void attachFiles()}
-        >
-          <Paperclip size={14} strokeWidth={1.7} />
-          <span class="tool-label">Anexar</span>
-        </button>
-      {/if}
       <button type="button" class="tool-btn" title="Copiar conteúdo (Ctrl+Shift+C)" onclick={copyContent}>
         <Copy size={14} strokeWidth={1.7} />
         <span class="tool-label">Copiar</span>
       </button>
-      <button type="button" class="tool-btn" title={`Salvar como .${info.extension}`} onclick={download}>
+      <button type="button" class="tool-btn" title="Exportar arquivo" onclick={openExport}>
         <Download size={14} strokeWidth={1.7} />
         <span class="tool-label">Baixar</span>
       </button>
@@ -550,9 +527,8 @@
               {@const recentKind = fileKind(recent.name)}
               <li>
                 <button type="button" class="recent-row" onclick={() => store.openPrompt(recent.id)}>
-                  <FileText size={13} strokeWidth={1.7} />
+                  <FileKindIcon kind={recentKind} size={15} />
                   <span class="recent-name">{stripFileExtension(recent.name) || recent.name}</span>
-                  <FileKindBadge kind={recentKind} />
                   <span class="recent-time">{recentLabel(recent.updatedAt)}</span>
                 </button>
               </li>
@@ -770,10 +746,6 @@
     text-overflow: ellipsis;
     white-space: nowrap;
     max-width: 154px;
-  }
-
-  .tab-main :global(.file-kind-badge) {
-    flex: none;
   }
 
   .tab[data-active='true'] .tab-main {

@@ -126,32 +126,40 @@
             <h3>Aparência</h3>
             <p class="section-desc">Tema e cor de destaque do aplicativo.</p>
           </header>
-          <div class="line">
-            <span class="line-label">Tema</span>
-            <Segmented
-              bind:value={store.data.theme}
-              label="Tema"
-              options={[
-                { value: 'light', label: 'Claro' },
-                { value: 'dark', label: 'Escuro' },
-              ]}
-              onchange={() => store.save()}
-            />
-          </div>
-          <div class="line line--stack">
-            <span class="line-label">Cor de destaque</span>
-            <div class="swatches">
-              {#each accents as accent (accent.value)}
-                <button
-                  type="button"
-                  class="accent"
-                  style:--swatch={accent.color}
-                  data-active={store.data.accent === accent.value}
-                  title={accent.label}
-                  aria-label={accent.label}
-                  onclick={() => store.setAccent(accent.value)}
-                ></button>
-              {/each}
+          <div class="setting-card">
+            <div class="setting-row">
+              <div class="setting-copy">
+                <span class="line-label">Tema</span>
+                <span class="setting-sub">Alterna entre o modo claro e o modo escuro.</span>
+              </div>
+              <Segmented
+                bind:value={store.data.theme}
+                label="Tema"
+                options={[
+                  { value: 'light', label: 'Claro' },
+                  { value: 'dark', label: 'Escuro' },
+                ]}
+                onchange={() => store.save()}
+              />
+            </div>
+            <div class="setting-row setting-row--stack">
+              <div class="setting-copy">
+                <span class="line-label">Cor de destaque</span>
+                <span class="setting-sub">Usada em seleções, botões principais e indicadores ativos.</span>
+              </div>
+              <div class="swatches">
+                {#each accents as accent (accent.value)}
+                  <button
+                    type="button"
+                    class="accent"
+                    style:--swatch={accent.color}
+                    data-active={store.data.accent === accent.value}
+                    title={accent.label}
+                    aria-label={accent.label}
+                    onclick={() => store.setAccent(accent.value)}
+                  ></button>
+                {/each}
+              </div>
             </div>
           </div>
         </section>
@@ -163,21 +171,25 @@
             <h3>Editor</h3>
             <p class="section-desc">Como o editor ajuda enquanto você escreve.</p>
           </header>
-          <div class="line">
-            <span class="line-label">Sugestões de palavras frequentes</span>
-            <Switch
-              checked={store.data.wordSuggestions}
-              label="Sugestões de palavras frequentes"
-              onchange={(value) => {
-                store.data.wordSuggestions = value;
-                store.save();
-              }}
-            />
+          <div class="setting-card">
+            <div class="setting-row">
+              <div class="setting-copy">
+                <span class="line-label">Sugestões de palavras frequentes</span>
+                <span class="setting-sub">
+                  Sugere automaticamente palavras que você usa com frequência nos seus textos,
+                  aprendidas localmente sem depender da IA.
+                </span>
+              </div>
+              <Switch
+                checked={store.data.wordSuggestions}
+                label="Sugestões de palavras frequentes"
+                onchange={(value) => {
+                  store.data.wordSuggestions = value;
+                  store.save();
+                }}
+              />
+            </div>
           </div>
-          <p class="hint">
-            Sugere automaticamente palavras que você usa com frequência nos seus textos, aprendidas
-            localmente sem depender da IA.
-          </p>
         </section>
       {/if}
 
@@ -189,53 +201,64 @@
               A IA roda no seu computador pelo Ollama. Nada do que você escreve sai daqui.
             </p>
           </header>
-          <div class="line">
-            <span class="line-label">Sugestões da IA ativas</span>
-            <Switch checked={store.data.ai.enabled} label="Sugestões da IA ativas" onchange={(value) => setAiEnabled(value)} />
+          <div class="setting-card">
+            <div class="setting-row">
+              <div class="setting-copy">
+                <span class="line-label">Sugestões da IA ativas</span>
+                <span class="setting-sub">Completa trechos e habilita ações rápidas sobre o texto selecionado.</span>
+              </div>
+              <Switch checked={store.data.ai.enabled} label="Sugestões da IA ativas" onchange={(value) => setAiEnabled(value)} />
+            </div>
+
+            <div class="setting-row setting-row--stack">
+              <div class="status" data-ok={ai.available}>
+                <span class="dot"></span>
+                <span class="status-text">{modelsLabel}</span>
+                <button type="button" class="refresh" title="Verificar conexão com o Ollama" onclick={() => ai.refresh()}>
+                  <span class="refresh-icon" data-busy={ai.checking}>
+                    <RefreshCw size={12} strokeWidth={1.8} />
+                  </span>
+                </button>
+              </div>
+
+              <div class="field-group">
+                <label class="line-label" for="ai-model">Modelo</label>
+                <input id="ai-model" class="field" bind:value={store.data.ai.model} onchange={() => store.save()} list="ai-models" />
+                <datalist id="ai-models">
+                  {#each [...new Set(ai.status?.models ?? [])] as model (model)}
+                    <option value={model}></option>
+                  {/each}
+                </datalist>
+              </div>
+
+              <div class="field-grid">
+                <div class="field-group">
+                  <label class="line-label" for="ai-when">Quando sugerir</label>
+                  <select id="ai-when" class="field" bind:value={store.data.ai.when} onchange={() => store.save()}>
+                    <option value="pause">Quando eu pausar digitando</option>
+                    <option value="typing">Enquanto eu digito</option>
+                    <option value="manual">Só quando eu pedir (Ctrl+Espaço)</option>
+                  </select>
+                </div>
+
+                <div class="field-group">
+                  <label class="line-label" for="ai-size">Tamanho da sugestão</label>
+                  <select id="ai-size" class="field" bind:value={store.data.ai.size} onchange={() => store.save()}>
+                    <option value="auto">Automático</option>
+                    <option value="short">Curta — 1 linha</option>
+                    <option value="medium">Média — 2 linhas</option>
+                    <option value="long">Longa — até 6 linhas</option>
+                  </select>
+                </div>
+              </div>
+            </div>
           </div>
 
-          <div class="status" data-ok={ai.available}>
-            <span class="dot"></span>
-            <span class="status-text">{modelsLabel}</span>
-            <button type="button" class="refresh" title="Verificar de novo" onclick={() => ai.refresh()}>
-              <span class="refresh-icon" data-busy={ai.checking}>
-                <RefreshCw size={12} strokeWidth={1.8} />
-              </span>
-            </button>
-          </div>
-
-          <label class="field-label" for="ai-model">Modelo</label>
-          <input id="ai-model" class="field" bind:value={store.data.ai.model} onchange={() => store.save()} list="ai-models" />
-          <datalist id="ai-models">
-            {#each [...new Set(ai.status?.models ?? [])] as model (model)}
-              <option value={model}></option>
-            {/each}
-          </datalist>
-
-          <div class="line line--stack">
-            <span class="line-label">Quando sugerir</span>
-            <select class="field" bind:value={store.data.ai.when} onchange={() => store.save()}>
-              <option value="pause">Quando eu pausar digitando</option>
-              <option value="typing">Enquanto eu digito</option>
-              <option value="manual">Só quando eu pedir (Ctrl+Espaço)</option>
-            </select>
-          </div>
-
-          <div class="line line--stack">
-            <span class="line-label">Tamanho da sugestão</span>
-            <select class="field" bind:value={store.data.ai.size} onchange={() => store.save()}>
-              <option value="auto">Automático</option>
-              <option value="short">Curta — 1 linha</option>
-              <option value="medium">Média — 2 linhas</option>
-              <option value="long">Longa — até 6 linhas</option>
-            </select>
-          </div>
-
-          <div class="links">
+          <div class="links links--spaced">
             <button type="button" class="link" onclick={() => openExternal('https://ollama.com/download')}>
               <ExternalLink size={12} strokeWidth={1.7} /> Instalar o Ollama
             </button>
-            <span class="hint">Depois rode <code>ollama pull {store.data.ai.model}</code> no terminal.</span>
+            <span class="hint hint--inline">Depois rode <code>ollama pull {store.data.ai.model}</code> no terminal.</span>
           </div>
         </section>
 
@@ -247,83 +270,103 @@
               você seleciona um trecho.
             </p>
           </header>
-          {#if store.data.ai.customActions.length > 0}
-            <ul class="custom-list">
-              {#each store.data.ai.customActions as action (action.id)}
-                <li class="custom-item">
-                  <div class="custom-info">
-                    <strong>{action.label}</strong>
-                    <span>{action.instruction}</span>
-                  </div>
-                  <button
-                    type="button"
-                    class="custom-remove"
-                    title={`Remover ${action.label}`}
-                    aria-label={`Remover ${action.label}`}
-                    onclick={() => store.removeCustomAction(action.id)}
-                  >
-                    <Trash2 size={12} strokeWidth={1.8} />
-                  </button>
-                </li>
-              {/each}
-            </ul>
-          {/if}
-          <form
-            class="custom-form"
-            onsubmit={(event) => {
-              event.preventDefault();
-              addCustomAction();
-            }}
-          >
-            <input
-              class="field"
-              placeholder="Nome (ex.: Traduzir p/ inglês)"
-              bind:value={customLabel}
-              maxlength="32"
-            />
-            <input
-              class="field"
-              placeholder="Instrução (ex.: Traduza o texto para inglês natural.)"
-              bind:value={customInstruction}
-            />
-            <Button
-              type="submit"
-              size="sm"
-              variant="outline"
-              disabled={!customLabel.trim() || !customInstruction.trim()}
-            >
-              <Plus size={12} strokeWidth={2} /> Adicionar comando
-            </Button>
-          </form>
+          <div class="setting-card">
+            <div class="setting-row setting-row--stack">
+              {#if store.data.ai.customActions.length > 0}
+                <ul class="custom-list">
+                  {#each store.data.ai.customActions as action (action.id)}
+                    <li class="custom-item">
+                      <div class="custom-info">
+                        <strong>{action.label}</strong>
+                        <span>{action.instruction}</span>
+                      </div>
+                      <button
+                        type="button"
+                        class="custom-remove"
+                        title={`Remover ${action.label}`}
+                        aria-label={`Remover ${action.label}`}
+                        onclick={() => store.removeCustomAction(action.id)}
+                      >
+                        <Trash2 size={12} strokeWidth={1.8} />
+                      </button>
+                    </li>
+                  {/each}
+                </ul>
+              {/if}
+              <form
+                class="custom-form"
+                onsubmit={(event) => {
+                  event.preventDefault();
+                  addCustomAction();
+                }}
+              >
+                <input
+                  class="field"
+                  placeholder="Nome (ex.: Traduzir p/ inglês)"
+                  bind:value={customLabel}
+                  maxlength="32"
+                />
+                <input
+                  class="field"
+                  placeholder="Instrução (ex.: Traduza o texto para inglês natural.)"
+                  bind:value={customInstruction}
+                />
+                <Button
+                  type="submit"
+                  size="sm"
+                  variant="outline"
+                  disabled={!customLabel.trim() || !customInstruction.trim()}
+                >
+                  <Plus size={12} strokeWidth={2} /> Adicionar comando
+                </Button>
+              </form>
+            </div>
+          </div>
         </section>
       {/if}
 
       {#if section === 'dados'}
         <section class="block">
           <header class="block-head">
-            <h3>Backup</h3>
+            <h3>Dados e backup</h3>
             <p class="section-desc">Um único arquivo com seus textos, anexos, quadro e notas.</p>
           </header>
-          <div class="actions">
-            <Button variant="primary" size="sm" onclick={exportBackup}>
-              <Download size={13} strokeWidth={1.8} /> Salvar backup
-            </Button>
-            <Button variant="outline" size="sm" onclick={pickBackup}>
-              <Upload size={13} strokeWidth={1.8} /> Restaurar arquivo
-            </Button>
+          <div class="setting-card">
+            <div class="setting-row setting-row--stack">
+              <div class="setting-copy">
+                <span class="line-label">Backup do workspace</span>
+                <span class="setting-sub">
+                  {#if store.data.backup.lastAt}
+                    Último backup salvo em {formatDateTime(store.data.backup.lastAt)}.
+                  {:else}
+                    Exporte ou restaure todo o seu workspace em formato JSON.
+                  {/if}
+                </span>
+              </div>
+              <div class="actions">
+                <Button variant="primary" size="sm" onclick={exportBackup}>
+                  <Download size={13} strokeWidth={1.8} /> Salvar backup
+                </Button>
+                <Button variant="outline" size="sm" onclick={pickBackup}>
+                  <Upload size={13} strokeWidth={1.8} /> Restaurar arquivo
+                </Button>
+              </div>
+            </div>
+            <div class="setting-row setting-row--stack">
+              <div class="setting-copy">
+                <span class="line-label">Backup com chaves de API</span>
+                <span class="setting-sub">
+                  As chaves de API ficam fora do workspace; este backup pede uma senha e as guarda
+                  cifradas.
+                </span>
+              </div>
+              <div class="actions">
+                <Button variant="outline" size="sm" onclick={exportBackupWithKeys} disabled={!secrets.count()}>
+                  <KeyRound size={13} strokeWidth={1.8} /> Backup com as chaves ({secrets.count()})
+                </Button>
+              </div>
+            </div>
           </div>
-          <div class="actions">
-            <Button variant="outline" size="sm" onclick={exportBackupWithKeys} disabled={!secrets.count()}>
-              <KeyRound size={13} strokeWidth={1.8} /> Backup com as chaves ({secrets.count()})
-            </Button>
-          </div>
-          <p class="hint">
-            As chaves de API ficam fora do workspace; o backup com chaves pede uma senha e as guarda
-            cifradas.
-          </p>
-          {#if store.data.backup.lastAt}
-            <p class="hint">Último backup: {formatDateTime(store.data.backup.lastAt)}</p>
-          {/if}
         </section>
       {/if}
 
@@ -335,46 +378,49 @@
               O app verifica o GitHub ao abrir e instala apenas atualizações assinadas.
             </p>
           </header>
-          <div class="status" data-ok={!updates.error} title={updates.error}>
-            <span class="dot"></span>
-            <span class="status-text">
-              {#if updates.checking}
-                Verificando atualizações…
-              {:else if updates.installing}
-                {updates.progress === null ? 'Instalando atualização…' : `Baixando atualização… ${updates.progress}%`}
-              {:else if updates.available}
-                Versão {updates.version} disponível.
-              {:else if updates.error}
-                Não foi possível verificar agora.
-              {:else if updates.checked}
-                Você está na versão mais recente.
-              {:else}
-                Verificação automática ao abrir.
-              {/if}
-            </span>
-            {#if !updates.installing}
-              <button type="button" class="refresh" title="Verificar de novo" onclick={checkUpdates} disabled={updates.checking}>
-                <span class="refresh-icon" data-busy={updates.checking}>
-                  <RefreshCw size={12} strokeWidth={1.8} />
+          <div class="setting-card">
+            <div class="setting-row setting-row--stack">
+              <div class="status" data-ok={!updates.error} title={updates.error}>
+                <span class="dot"></span>
+                <span class="status-text">
+                  {#if updates.checking}
+                    Verificando atualizações…
+                  {:else if updates.installing}
+                    {updates.progress === null ? 'Instalando atualização…' : `Baixando atualização… ${updates.progress}%`}
+                  {:else if updates.available}
+                    Versão {updates.version} disponível.
+                  {:else if updates.error}
+                    Não foi possível verificar agora.
+                  {:else if updates.checked}
+                    Você está na versão mais recente.
+                  {:else}
+                    Verificação automática ao abrir.
+                  {/if}
                 </span>
-              </button>
-            {/if}
+                <span class="version">v{__APP_VERSION__}</span>
+              </div>
+
+              {#if updates.error}
+                <p class="hint">Sem conexão com o GitHub? Baixe a versão mais recente manualmente.</p>
+              {/if}
+
+              <div class="actions">
+                {#if updates.available}
+                  <Button variant="primary" size="sm" onclick={installUpdate} disabled={updates.installing}>
+                    <Download size={13} strokeWidth={1.8} /> Atualizar agora
+                  </Button>
+                {:else}
+                  <Button variant="outline" size="sm" onclick={checkUpdates} disabled={updates.checking || updates.installing}>
+                    <span class="refresh-icon" data-busy={updates.checking}>
+                      <RefreshCw size={13} strokeWidth={1.8} />
+                    </span>
+                    {updates.checking ? 'Verificando…' : 'Verificar atualizações'}
+                  </Button>
+                {/if}
+              </div>
+            </div>
           </div>
-          {#if updates.error}
-            <p class="hint">Sem conexão com o GitHub? Baixe a versão mais recente manualmente.</p>
-          {/if}
-          <div class="actions">
-            {#if updates.available}
-              <Button variant="primary" size="sm" onclick={installUpdate} disabled={updates.installing}>
-                <Download size={13} strokeWidth={1.8} /> Atualizar agora
-              </Button>
-            {:else}
-              <Button variant="outline" size="sm" onclick={checkUpdates} disabled={updates.checking || updates.installing}>
-                <RefreshCw size={13} strokeWidth={1.8} /> Verificar atualizações
-              </Button>
-            {/if}
-          </div>
-          <div class="links">
+          <div class="links links--spaced">
             <button type="button" class="link" onclick={() => updates.openReleases()}>
               <ExternalLink size={12} strokeWidth={1.7} /> Ver releases no GitHub
             </button>
@@ -391,11 +437,16 @@
               Linux.
             </p>
           </header>
-          <div class="line">
-            <span class="line-label">Versão instalada</span>
-            <span class="version">{__APP_VERSION__}</span>
+          <div class="setting-card">
+            <div class="setting-row">
+              <div class="setting-copy">
+                <span class="line-label">Versão instalada</span>
+                <span class="setting-sub">Aplicativo local, sem telemetria e com arquivos no seu disco.</span>
+              </div>
+              <span class="version">v{__APP_VERSION__}</span>
+            </div>
           </div>
-          <div class="links">
+          <div class="links links--spaced">
             <button type="button" class="link" onclick={() => openExternal('https://pedronunes0z.github.io/open-winlin-prompt/')}>
               <ExternalLink size={12} strokeWidth={1.7} /> Site do projeto
             </button>
@@ -505,17 +556,80 @@
   .version {
     font-family: var(--font-mono);
     font-size: 11px;
+    color: var(--foreground);
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 5px;
+    padding: 2px 7px;
+    flex: none;
+  }
+
+  .setting-card {
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    background: var(--surface-2);
+    overflow: hidden;
+  }
+
+  .setting-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    padding: 13px 14px;
+    border-bottom: 1px solid var(--border);
+  }
+
+  .setting-row:last-child {
+    border-bottom: 0;
+  }
+
+  .setting-row--stack {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 10px;
+  }
+
+  .setting-copy {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+  }
+
+  .setting-sub {
+    font-size: 11.5px;
+    line-height: 1.45;
     color: var(--muted-foreground);
-    background: var(--muted);
-    border-radius: 4px;
-    padding: 2px 6px;
+  }
+
+  .field-group {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+  }
+
+  .field-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+  }
+
+  @media (max-width: 560px) {
+    .field-grid {
+      grid-template-columns: minmax(0, 1fr);
+    }
   }
 
   .hint {
-    margin: 0 0 12px;
+    margin: 0;
     font-size: 11.5px;
-    line-height: 1.55;
+    line-height: 1.5;
     color: var(--muted-foreground);
+  }
+
+  .hint--inline {
+    margin: 0;
   }
 
   .hint code {
@@ -526,50 +640,29 @@
     padding: 1px 4px;
   }
 
-  .line {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 16px;
-    margin-bottom: 12px;
-  }
-
-  .line--stack {
-    flex-direction: column;
-    align-items: stretch;
-    gap: 6px;
-  }
-
-  .line-label,
-  .field-label {
-    font-size: 12px;
+  .line-label {
+    font-size: 12.5px;
     font-weight: 500;
-  }
-
-  .field-label {
-    display: block;
-    margin: 4px 0 5px;
-    color: var(--muted-foreground);
-    font-weight: 400;
-  }
-
-  /* Campo solto na seção (Modelo): sem isto encosta no item seguinte. */
-  .block > .field {
-    display: block;
-    margin-bottom: 12px;
+    color: var(--foreground);
   }
 
   .swatches {
     display: flex;
-    gap: 7px;
+    flex-wrap: wrap;
+    gap: 8px;
   }
 
   .accent {
-    width: 22px;
-    height: 22px;
+    width: 24px;
+    height: 24px;
     border-radius: 6px;
     background: var(--swatch);
     border: 1px solid rgb(0 0 0 / 0.14);
+    transition: transform 120ms ease;
+  }
+
+  .accent:hover {
+    transform: scale(1.06);
   }
 
   .accent[data-active='true'] {
@@ -580,19 +673,18 @@
   .status {
     display: flex;
     align-items: center;
-    gap: 7px;
-    padding: 7px 9px;
-    margin: 8px 0 12px;
+    gap: 8px;
+    padding: 8px 10px;
     border: 1px solid var(--border);
     border-radius: 6px;
-    background: var(--surface-2);
-    font-size: 11px;
+    background: var(--surface);
+    font-size: 11.5px;
     color: var(--muted-foreground);
   }
 
   .status .dot {
-    width: 6px;
-    height: 6px;
+    width: 7px;
+    height: 7px;
     border-radius: 999px;
     background: var(--danger);
     flex: none;
@@ -604,13 +696,14 @@
 
   .status-text {
     flex: 1;
+    min-width: 0;
   }
 
   .refresh {
     display: grid;
     place-items: center;
-    width: 20px;
-    height: 20px;
+    width: 22px;
+    height: 22px;
     border-radius: 4px;
     color: var(--muted-foreground);
   }
@@ -624,8 +717,12 @@
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: 6px 12px;
+    gap: 6px 14px;
     margin-top: 6px;
+  }
+
+  .links--spaced {
+    margin-top: 12px;
   }
 
   .link {
@@ -643,7 +740,7 @@
 
   .custom-list {
     list-style: none;
-    margin: 0 0 10px;
+    margin: 0;
     padding: 0;
     display: flex;
     flex-direction: column;
@@ -654,10 +751,10 @@
     display: flex;
     align-items: flex-start;
     gap: 8px;
-    padding: 7px 9px;
+    padding: 8px 10px;
     border: 1px solid var(--border);
     border-radius: 6px;
-    background: var(--surface-2);
+    background: var(--surface);
   }
 
   .custom-info {
@@ -699,7 +796,7 @@
   .custom-form {
     display: flex;
     flex-direction: column;
-    gap: 7px;
+    gap: 8px;
     align-items: flex-start;
   }
 
@@ -711,7 +808,6 @@
     display: flex;
     gap: 8px;
     flex-wrap: wrap;
-    margin-bottom: 12px;
   }
 
   .refresh-icon {

@@ -194,8 +194,8 @@
   }
 
   ::selection {
-    background: var(--marker);
-    color: #1a1c16;
+    background: color-mix(in srgb, var(--accent) 26%, transparent);
+    color: inherit;
   }
 
   kbd {
@@ -301,77 +301,62 @@
     color: var(--muted-foreground);
   }
 
-  /* Etiqueta discreta do tipo de arquivo (MD, TXT, CSV…). */
-  .file-kind-badge {
-    display: inline-grid;
-    place-items: center;
-    min-width: 27px;
-    height: 16px;
-    padding: 0 4px;
-    border: 1px solid var(--border);
-    border-radius: 4px;
-    background: var(--muted);
-    color: var(--muted-foreground);
-    font-family: var(--font-mono);
-    font-size: 8.5px;
-    font-weight: 500;
-    line-height: 1;
-    letter-spacing: 0.04em;
+  /* Ícone colorido do tipo de arquivo (MD, TXT, CSV, JSON, XML, YAML). */
+  .file-kind-icon {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
     flex: none;
+    line-height: 1;
+    color: #5c6670;
   }
 
-  .file-kind-badge[data-kind='md'] {
-    border-color: color-mix(in srgb, var(--accent) 30%, var(--border));
-    background: var(--accent-soft);
-    color: var(--accent);
+  .file-kind-icon[data-kind='md'] {
+    color: #2563eb;
   }
 
-  .file-kind-badge[data-kind='csv'] {
-    border-color: #b7d8d1;
-    background: #e2efeb;
-    color: #1c6a68;
+  .file-kind-icon[data-kind='txt'] {
+    color: #5c6670;
   }
 
-  .file-kind-badge[data-kind='json'] {
-    border-color: #dfc9a1;
-    background: #f2e6cf;
-    color: #8a5a12;
+  .file-kind-icon[data-kind='csv'] {
+    color: #16803c;
   }
 
-  .file-kind-badge[data-kind='xml'] {
-    border-color: #d4c9ea;
-    background: #e6e0f2;
-    color: #5b4b8a;
+  .file-kind-icon[data-kind='json'] {
+    color: #b45309;
   }
 
-  .file-kind-badge[data-kind='yaml'] {
-    border-color: #e3c2d0;
-    background: #f2e0e8;
-    color: #8c3f63;
+  .file-kind-icon[data-kind='xml'] {
+    color: #c2410c;
   }
 
-  [data-theme='dark'] .file-kind-badge[data-kind='csv'] {
-    border-color: #2f4b47;
-    background: #1e3534;
-    color: #86d3cf;
+  .file-kind-icon[data-kind='yaml'] {
+    color: #be185d;
   }
 
-  [data-theme='dark'] .file-kind-badge[data-kind='json'] {
-    border-color: #4a3b24;
-    background: #362a19;
-    color: #e0b271;
+  [data-theme='dark'] .file-kind-icon[data-kind='md'] {
+    color: #60a5fa;
   }
 
-  [data-theme='dark'] .file-kind-badge[data-kind='xml'] {
-    border-color: #3a3155;
-    background: #2c2542;
-    color: #bfaae8;
+  [data-theme='dark'] .file-kind-icon[data-kind='txt'] {
+    color: #9aa5b1;
   }
 
-  [data-theme='dark'] .file-kind-badge[data-kind='yaml'] {
-    border-color: #4c2d3c;
-    background: #3a2230;
-    color: #e0a0bd;
+  [data-theme='dark'] .file-kind-icon[data-kind='csv'] {
+    color: #4ade80;
+  }
+
+  [data-theme='dark'] .file-kind-icon[data-kind='json'] {
+    color: #fbbf24;
+  }
+
+  [data-theme='dark'] .file-kind-icon[data-kind='xml'] {
+    color: #fb923c;
+  }
+
+  [data-theme='dark'] .file-kind-icon[data-kind='yaml'] {
+    color: #f472b6;
   }
 
   .app-grain {

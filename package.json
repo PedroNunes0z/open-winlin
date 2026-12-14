@@ -1,6 +1,6 @@
 {
   "name": "open-winlin-prompt",
-  "version": "2.9.1",
+  "version": "2.9.2",
   "private": true,
   "type": "module",
   "description": "Open Winlin Prompt — editor local de arquivos de texto (Markdown, TXT, CSV, JSON, XML e YAML), nativo em Tauri v2",
@@ -20,6 +20,7 @@
     "@fontsource/ibm-plex-mono": "^5.3.0",
     "@fontsource/ibm-plex-sans": "^5.3.0",
     "@lucide/svelte": "^1.87.0",
+    "@tabler/icons-svelte-runes": "^3.58.0",
     "@tauri-apps/api": "^2.13.0",
     "@tauri-apps/plugin-dialog": "^2.9.0",
     "@tauri-apps/plugin-opener": "^2.7.3",

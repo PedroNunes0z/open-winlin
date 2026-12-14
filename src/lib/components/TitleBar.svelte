@@ -1,14 +1,13 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { ChevronDown, CircleArrowUp, Download, Minus, Plus, RefreshCw, Search, Settings, Square, Upload, X } from '@lucide/svelte';
+  import { ChevronDown, CircleArrowUp, Minus, Plus, RefreshCw, Search, Settings, Square, Upload, X } from '@lucide/svelte';
   import { clickOutside } from '$lib/actions';
   import { appWindow, isTauri } from '$lib/native';
   import { modals } from '$lib/modals.svelte';
   import { updates } from '$lib/updates.svelte';
   import { store } from '$lib/workspace.svelte';
-  import { formatBytes } from '$lib/utils';
 
-  let { onExport, onImport }: { onExport: () => void; onImport: () => void } = $props();
+  let { onImport }: { onImport: () => void } = $props();
   let menuOpen = $state(false);
   let maximized = $state(false);
 
@@ -116,9 +115,6 @@
     <button type="button" class="icon-action" title="Importar backup (.json)" onclick={onImport}>
       <Upload size={15} strokeWidth={1.7} />
     </button>
-    <button type="button" class="icon-action" title="Exportar backup (.json)" onclick={onExport}>
-      <Download size={15} strokeWidth={1.7} />
-    </button>
     {#if updates.available}
       <button
         type="button"
@@ -143,7 +139,6 @@
     >
       <Settings size={15} strokeWidth={1.7} />
     </button>
-    <span class="size-hint no-select" title="Tamanho do workspace">{formatBytes(store.storageBytes)}</span>
 
     {#if isTauri}
       <div class="window-controls">
@@ -394,13 +389,6 @@
     animation: spin 1s linear infinite;
   }
 
-  .size-hint {
-    margin: 0 6px;
-    font-family: var(--font-mono);
-    font-size: 10px;
-    color: var(--muted-foreground);
-  }
-
   .window-controls {
     display: flex;
     align-items: stretch;
@@ -443,8 +431,7 @@
   }
 
   @media (max-width: 800px) {
-    .wordmark,
-    .size-hint {
+    .wordmark {
       display: none;
     }
 

@@ -1,16 +1,18 @@
 <script lang="ts">
   import { ArrowRight, FileText, KeyRound, Paperclip, Search } from '@lucide/svelte';
   import { saveBackup } from '$lib/backup';
-  import { fileKind, fileKindInfo, stripFileExtension } from '$lib/formats';
+  import { fileKind, stripFileExtension, type FileKind } from '$lib/formats';
   import { modals } from '$lib/modals.svelte';
   import { openExternal } from '$lib/native';
   import { store } from '$lib/workspace.svelte';
+  import FileKindIcon from './FileKindIcon.svelte';
 
   interface PaletteItem {
     id: string;
     label: string;
     hint: string;
     group: 'Ações' | 'Arquivos' | 'Anexos' | 'Biblioteca';
+    fileKind?: FileKind;
     action: () => void;
   }
 
@@ -91,16 +93,20 @@
           void saveBackup();
         },
       },
-      ...project.prompts.map((prompt) => ({
-        id: `prompt-${prompt.id}`,
-        label: stripFileExtension(prompt.name) || prompt.name,
-        hint: fileKindInfo(fileKind(prompt.name)).short,
-        group: 'Arquivos' as const,
-        action: () => {
-          store.openPrompt(prompt.id);
-          store.paletteOpen = false;
-        },
-      })),
+      ...project.prompts.map((prompt) => {
+        const kind = fileKind(prompt.name);
+        return {
+          id: `prompt-${prompt.id}`,
+          label: stripFileExtension(prompt.name) || prompt.name,
+          hint: '',
+          group: 'Arquivos' as const,
+          fileKind: kind,
+          action: () => {
+            store.openPrompt(prompt.id);
+            store.paletteOpen = false;
+          },
+        };
+      }),
       ...project.attachments.map((attachment) => ({
         id: `attachment-${attachment.id}`,
         label: attachment.name,
@@ -221,9 +227,15 @@
               onmouseenter={() => (active = index)}
               onclick={() => run(item)}
             >
-              <Icon size={14} strokeWidth={1.7} />
+              {#if item.fileKind}
+                <FileKindIcon kind={item.fileKind} size={15} />
+              {:else}
+                <Icon size={14} strokeWidth={1.7} />
+              {/if}
               <span class="result-label">{item.label}</span>
-              <span class="result-hint">{item.hint}</span>
+              {#if item.hint}
+                <span class="result-hint">{item.hint}</span>
+              {/if}
               <span class="result-group">{item.group}</span>
             </button>
           </li>

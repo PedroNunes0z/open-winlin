@@ -83,6 +83,10 @@
     max-width: min(560px, calc(100vw - 48px));
     width: 100%;
     color: var(--foreground);
+    /* O <dialog> modal já vem com `overflow: auto` do navegador, e o
+       `translateY` da entrada vira transbordo por uns 60 ms — tempo suficiente
+       para a barra piscar. Quem rola é o corpo do cartão. */
+    overflow: hidden;
   }
 
   .dialog-surface::backdrop {
@@ -95,6 +99,10 @@
     border-radius: 12px;
     box-shadow: var(--shadow-panel);
     overflow: hidden;
+    display: flex;
+    flex-direction: column;
+    /* Cabe na janela; conteúdo longo rola só no corpo. */
+    max-height: calc(100vh - 56px);
     animation: dialog-in 160ms cubic-bezier(0.2, 0.8, 0.3, 1);
   }
 
@@ -104,6 +112,7 @@
     justify-content: space-between;
     gap: 16px;
     padding: 16px 16px 10px 20px;
+    flex: none;
   }
 
   .dialog-title {
@@ -124,6 +133,9 @@
   }
 
   .dialog-body {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
     padding: 6px 20px 18px;
   }
 
@@ -135,6 +147,7 @@
     padding: 12px 20px;
     border-top: 1px solid var(--border);
     background: var(--surface-2);
+    flex: none;
   }
 
   @keyframes dialog-in {

@@ -11,7 +11,7 @@
   import { readTextFile, revealPath } from '$lib/native';
   import { fillTemplateVariables, formatBytes, isTextFileName } from '$lib/utils';
   import { store, type MentionTarget } from '$lib/workspace.svelte';
-  import FileKindBadge from './FileKindBadge.svelte';
+  import FileKindIcon from './FileKindIcon.svelte';
   import Button from './ui/Button.svelte';
   import Dialog from './ui/Dialog.svelte';
 
@@ -208,7 +208,7 @@
           title={entry.description}
           onclick={() => chooseKind(entry.kind)}
         >
-          <FileKindBadge kind={entry.kind} />
+          <FileKindIcon kind={entry.kind} size={18} />
           <span class="kind-label">{entry.label}</span>
           <span class="kind-ext">.{entry.extension}</span>
         </button>

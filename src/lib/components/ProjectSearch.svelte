@@ -2,8 +2,10 @@
   import { Search } from '@lucide/svelte';
   import { tick } from 'svelte';
   import { editor } from '$lib/editor.svelte';
+  import { fileKind, stripFileExtension } from '$lib/formats';
   import { modals } from '$lib/modals.svelte';
   import { store } from '$lib/workspace.svelte';
+  import FileKindIcon from './FileKindIcon.svelte';
   import Button from './ui/Button.svelte';
   import Dialog from './ui/Dialog.svelte';
 
@@ -140,7 +142,10 @@
         </p>
         {#each groups as group (group.id)}
           <section class="group">
-            <h3>{group.name}</h3>
+            <h3 title={group.name}>
+              <FileKindIcon kind={fileKind(group.name)} size={13} />
+              <span>{stripFileExtension(group.name) || group.name}</span>
+            </h3>
             <ul>
               {#each group.matches.slice(0, 40) as match (match.index)}
                 <li>
@@ -229,6 +234,9 @@
   }
 
   .group h3 {
+    display: flex;
+    align-items: center;
+    gap: 5px;
     margin: 0 0 2px;
     font-family: var(--font-mono);
     font-size: 10px;

@@ -2,13 +2,9 @@
   import { onDestroy, tick } from 'svelte';
   import {
     AlertTriangle,
-    Check,
     Code,
-    Copy,
     Eye,
-    FileDown,
     ListTree,
-    Printer,
     Table2,
   } from '@lucide/svelte';
   import {
@@ -21,14 +17,11 @@
     validateFile,
     type FileKind,
   } from '$lib/formats';
-  import { buildMarkdownHtml, printMarkdownPdf } from '$lib/export';
-  import { copyActivePrompt } from '$lib/copy';
   import { extractMarkdownHeadings, renderMarkdown, type MarkdownHeading } from '$lib/markdown';
   import { editor } from '$lib/editor.svelte';
   import { modals } from '$lib/modals.svelte';
-  import { saveTextAs } from '$lib/native';
   import { store } from '$lib/workspace.svelte';
-  import FileKindBadge from './FileKindBadge.svelte';
+  import FileKindIcon from './FileKindIcon.svelte';
   import CodeView from './preview/CodeView.svelte';
   import CsvTable from './preview/CsvTable.svelte';
   import JsonTree from './preview/JsonTree.svelte';
@@ -44,7 +37,6 @@
   }
 
   let mode = $state<ViewMode>('visual');
-  let copied = $state(false);
   let lastPromptId = $state('');
   let timer: ReturnType<typeof setTimeout> | null = null;
 
@@ -52,7 +44,6 @@
   let scrollEl = $state<HTMLDivElement | null>(null);
   let ignoreScrollUntil = 0;
   let outlineOpen = $state(true);
-  let exporting = $state(false);
 
   const prompt = $derived(store.prompt);
   const content = $derived(store.prompt?.content ?? '');
@@ -91,7 +82,6 @@
     if (id !== lastPromptId) {
       lastPromptId = id;
       mode = 'visual';
-      copied = false;
     }
   });
 
@@ -129,20 +119,10 @@
     };
   }
 
-  function flashCopied(): void {
-    copied = true;
-    if (timer) clearTimeout(timer);
-    timer = setTimeout(() => (copied = false), 1600);
-  }
-
   /** Edições da prévia sincronizam o editor sem puxar o foco para o textarea. */
   function applyContent(next: string): void {
     editor.setValueQuiet(next);
     store.setContent(next);
-  }
-
-  async function copyContent(): Promise<void> {
-    await copyActivePrompt(flashCopied);
   }
 
   async function onClick(event: MouseEvent) {
@@ -237,35 +217,6 @@
     target?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   }
 
-  function liveExport(): string {
-    return docEl?.innerHTML ?? html;
-  }
-
-  async function exportHtml(): Promise<void> {
-    if (!prompt) return;
-    exporting = true;
-    try {
-      const document_ = buildMarkdownHtml({
-        title,
-        bodyHtml: liveExport(),
-        source: prompt.content,
-      });
-      await saveTextAs(document_, `${title || 'documento'}.html`);
-    } finally {
-      exporting = false;
-    }
-  }
-
-  async function exportPdf(): Promise<void> {
-    if (!prompt) return;
-    exporting = true;
-    try {
-      await printMarkdownPdf(title || 'Documento', liveExport());
-    } finally {
-      exporting = false;
-    }
-  }
-
   $effect(() => {
     // O HTML muda a cada edição; o Mermaid desenha depois da atualização do DOM.
     void html;
@@ -282,8 +233,8 @@
     </span>
     {#if prompt}
       <span class="pane-file" title={prompt.name}>
+        <FileKindIcon {kind} size={14} />
         <span class="pane-name">{title}</span>
-        <FileKindBadge kind={kind} />
       </span>
 
       <div class="pane-actions">
@@ -328,43 +279,6 @@
             <ListTree size={13} strokeWidth={1.8} />
           </button>
         {/if}
-
-        {#if kind === 'md'}
-          <button
-            type="button"
-            class="copy-all"
-            title="Exportar como HTML"
-            aria-label="Exportar como HTML"
-            disabled={exporting}
-            onclick={() => void exportHtml()}
-          >
-            <FileDown size={13} strokeWidth={1.8} />
-          </button>
-          <button
-            type="button"
-            class="copy-all"
-            title="Imprimir ou salvar como PDF"
-            aria-label="Imprimir ou salvar como PDF"
-            disabled={exporting}
-            onclick={() => void exportPdf()}
-          >
-            <Printer size={13} strokeWidth={1.8} />
-          </button>
-        {/if}
-
-        <button
-          type="button"
-          class="copy-all"
-          title={copied ? 'Conteúdo copiado' : 'Copiar conteúdo'}
-          aria-label={copied ? 'Conteúdo copiado' : 'Copiar conteúdo'}
-          onclick={() => void copyContent()}
-        >
-          {#if copied}
-            <Check size={13} strokeWidth={2} />
-          {:else}
-            <Copy size={13} strokeWidth={1.8} />
-          {/if}
-        </button>
       </div>
     {/if}
   </header>

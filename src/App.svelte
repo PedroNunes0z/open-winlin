@@ -14,6 +14,7 @@
   import { updates } from '$lib/updates.svelte';
   import CommandPalette from '$lib/components/CommandPalette.svelte';
   import Dialogs from '$lib/components/Dialogs.svelte';
+  import ExportDialog from '$lib/components/ExportDialog.svelte';
   import LibraryDialog from '$lib/components/LibraryDialog.svelte';
   import PasswordDialog from '$lib/components/PasswordDialog.svelte';
   import ProjectSearch from '$lib/components/ProjectSearch.svelte';
@@ -143,10 +144,10 @@
 </script>
 
 <div class="app app-chrome" class:app--ready={store.loaded}>
-  <TitleBar onExport={exportBackup} onImport={importBackup} />
+  <TitleBar onImport={importBackup} />
   <main class="main">
     {#if store.sidebarOpen}
-      <Sidebar />
+      <Sidebar onExport={exportBackup} />
     {/if}
     <Workspace />
   </main>
@@ -156,6 +157,7 @@
 <SettingsPanel />
 <CommandPalette />
 <Dialogs />
+<ExportDialog />
 <LibraryDialog />
 <ProjectSearch />
 <TaskDialog />

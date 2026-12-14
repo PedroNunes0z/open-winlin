@@ -3,6 +3,7 @@
     ChevronDown,
     ChevronRight,
     Copy,
+    Download,
     ExternalLink,
     FilePlus,
     FileText,
@@ -34,9 +35,11 @@
   import type { Prompt } from '$lib/types';
   import type { PromptOutlineRow } from '$lib/prompt-tree';
   import AttachmentThumb from './AttachmentThumb.svelte';
-  import FileKindBadge from './FileKindBadge.svelte';
+  import FileKindIcon from './FileKindIcon.svelte';
   import ContextMenu from './ui/ContextMenu.svelte';
   import type { ContextMenuItem } from './ui/ContextMenu.svelte';
+
+  let { onExport }: { onExport: () => void } = $props();
 
   let libraryMenuOpen = $state(false);
   let dragDepth = $state(0);
@@ -141,14 +144,18 @@
 
   /* ---------------- menu de contexto ---------------- */
 
-  let menu = $state<{ target: TreeTarget; mode: 'main' | 'move'; x: number; y: number } | null>(null);
+  type MenuTarget = TreeTarget | { type: 'project' };
 
-  const menuPrompt = $derived(
-    menu?.target.type === 'file' ? project.prompts.find((item) => item.id === menu?.target.id) : undefined,
-  );
-  const menuFolder = $derived(
-    menu?.target.type === 'folder' ? project.promptFolders.find((item) => item.id === menu?.target.id) : undefined,
-  );
+  let menu = $state<{ target: MenuTarget; mode: 'main' | 'move'; x: number; y: number } | null>(null);
+
+  const menuPrompt = $derived.by(() => {
+    const target = menu?.target;
+    return target?.type === 'file' ? project.prompts.find((item) => item.id === target.id) : undefined;
+  });
+  const menuFolder = $derived.by(() => {
+    const target = menu?.target;
+    return target?.type === 'folder' ? project.promptFolders.find((item) => item.id === target.id) : undefined;
+  });
 
   /** Pastas possíveis como destino, sem a própria pasta nem suas subpastas. */
   const moveTargets = $derived.by<ContextMenuItem[]>(() => {
@@ -162,6 +169,28 @@
 
   const menuItems = $derived.by<ContextMenuItem[]>(() => {
     if (!menu) return [];
+    if (menu.target.type === 'project') {
+      const items: ContextMenuItem[] = [
+        { id: 'project:export', label: 'Exportar backup (.json)', icon: Download },
+        { id: 'project:rename', label: 'Renomear projeto…', icon: Pencil },
+        { id: 'project:duplicate', label: 'Duplicar projeto', icon: Copy },
+      ];
+      if (project.storagePath) {
+        items.push({ id: 'project:storage', label: 'Pasta do projeto', icon: FolderOpen, separated: true });
+        items.push({ id: 'project:data', label: 'Pasta de dados', icon: FolderOpen });
+      } else {
+        items.push({ id: 'project:data', label: 'Pasta de dados', icon: FolderOpen, separated: true });
+      }
+      items.push({
+        id: 'project:delete',
+        label: 'Excluir projeto…',
+        icon: Trash2,
+        danger: true,
+        separated: true,
+        disabled: store.data.projects.length <= 1,
+      });
+      return items;
+    }
     const prompt = menuPrompt;
     const folder = menuFolder;
     if (menu.mode === 'move') {
@@ -192,14 +221,14 @@
     return [];
   });
 
-  function openMenu(event: MouseEvent, target: TreeTarget) {
+  function openMenu(event: MouseEvent, target: MenuTarget) {
     event.preventDefault();
     event.stopPropagation();
     menu = { target, mode: 'main', x: event.clientX, y: event.clientY };
   }
 
   /** Abre o menu pelo teclado (Menu ou Shift+F10), ancorado na linha. */
-  function openMenuFromKey(event: KeyboardEvent, target: TreeTarget) {
+  function openMenuFromKey(event: KeyboardEvent, target: MenuTarget) {
     if (event.key !== 'ContextMenu' && !(event.shiftKey && event.key === 'F10')) return;
     event.preventDefault();
     const rect = (event.currentTarget as HTMLElement).getBoundingClientRect();
@@ -210,6 +239,20 @@
     const current = menu;
     if (!current) return;
     const { target } = current;
+
+    if (target.type === 'project') {
+      menu = null;
+      if (id === 'project:export') onExport();
+      else if (id === 'project:rename') modals.rename = { id: project.id, value: project.name };
+      else if (id === 'project:duplicate') store.duplicateProject(project.id);
+      else if (id === 'project:storage') void store.revealProjectStorage();
+      else if (id === 'project:data') void revealProjectFolder();
+      else if (id === 'project:delete') {
+        modals.askDeleteProject(project.name, () => store.deleteProject(project.id));
+      }
+      return;
+    }
+
     const prompt = menuPrompt;
     const folder = menuFolder;
 
@@ -416,7 +459,13 @@
 </script>
 
 <aside class="sidebar app-chrome" onpaste={onPaste}>
-  <div class="project-head">
+  <div
+    class="project-head"
+    role="group"
+    aria-label={`Projeto ${project.name}`}
+    title="Clique com o botão direito para opções do projeto"
+    oncontextmenu={(event) => openMenu(event, { type: 'project' })}
+  >
     <div class="project-text">
       <h1>{project.name}</h1>
     </div>
@@ -429,53 +478,6 @@
         onclick={() => (modals.rename = { id: project.id, value: project.name })}
       >
         <Pencil size={13} strokeWidth={1.7} />
-      </button>
-    </div>
-  </div>
-
-  <div class="folders-list">
-    {#each referenceFolders as refFolder (refFolder.path)}
-      <div class="folder-line">
-        <button
-          type="button"
-          class="folder-chip"
-          title={`${refFolder.path} (${refFolder.count} ${refFolder.count === 1 ? 'arquivo' : 'arquivos'})`}
-          onclick={() => void revealPath(refFolder.path)}
-        >
-          <FolderOpen size={11} strokeWidth={1.8} />
-          <span class="folder-label">{refFolder.label}</span>
-        </button>
-        <button
-          type="button"
-          class="icon-btn"
-          title={`Atualizar os arquivos de ${refFolder.label}`}
-          aria-label={`Atualizar os arquivos de ${refFolder.label}`}
-          onclick={() => void store.refreshFolder(refFolder.path)}
-        >
-          <RefreshCw size={11} strokeWidth={1.8} />
-        </button>
-        <button
-          type="button"
-          class="icon-btn"
-          title={`Remover ${refFolder.label}`}
-          aria-label={`Remover ${refFolder.label}`}
-          onclick={() => store.removeFolder(refFolder.path)}
-        >
-          <X size={11} strokeWidth={1.8} />
-        </button>
-      </div>
-    {/each}
-    <div class="folder-line">
-      <button
-        type="button"
-        class="folder-chip folder-chip--empty"
-        title="Adicionar uma pasta do projeto para referenciar os arquivos dela com @"
-        onclick={() => void pickFolder()}
-      >
-        <FolderPlus size={11} strokeWidth={1.8} />
-        <span class="folder-label">
-          {referenceFolders.length === 0 ? 'Pasta de referência' : 'Adicionar pasta'}
-        </span>
       </button>
     </div>
   </div>
@@ -606,7 +608,7 @@
             <div class="tree-main">
               <span class="twisty" aria-hidden="true"></span>
               <span class="row-icon">
-                <FileText size={13} strokeWidth={1.7} />
+                <FileKindIcon kind={promptKind} size={15} />
               </span>
               {@render nameInput(`Nome do arquivo ${prompt.name}`)}
             </div>
@@ -623,10 +625,9 @@
             >
               <span class="twisty" aria-hidden="true"></span>
               <span class="row-icon">
-                <FileText size={13} strokeWidth={1.7} />
+                <FileKindIcon kind={promptKind} size={15} />
               </span>
               <span class="row-name">{stripFileExtension(prompt.name) || prompt.name}</span>
-              <FileKindBadge kind={promptKind} />
             </button>
           {/if}
         </li>
@@ -686,6 +687,65 @@
         <div class="root-hint" data-active={rootDropActive}>
           Solte aqui para mover para a raiz
         </div>
+      {/if}
+    </section>
+
+    <section class="group" aria-label="Pastas de referência">
+      <div class="group-head">
+        <span class="group-label">Pastas de referência</span>
+        <button
+          type="button"
+          class="icon-btn"
+          title="Adicionar pasta de referência para usar com @"
+          aria-label="Adicionar pasta de referência"
+          onclick={() => void pickFolder()}
+        >
+          <FolderPlus size={13} strokeWidth={1.8} />
+        </button>
+      </div>
+      {#if referenceFolders.length === 0}
+        <p class="empty-hint">
+          Adicione pastas do computador para mencionar os arquivos delas com <kbd>@</kbd>.
+        </p>
+      {:else}
+        <ul class="list">
+          {#each referenceFolders as refFolder (refFolder.path)}
+            <li class="row">
+              <button
+                type="button"
+                class="row-main"
+                title={`${refFolder.path} (${refFolder.count} ${refFolder.count === 1 ? 'arquivo' : 'arquivos'})`}
+                onclick={() => void revealPath(refFolder.path)}
+              >
+                <span class="row-icon">
+                  <FolderOpen size={13} strokeWidth={1.7} />
+                </span>
+                <span class="row-name">{refFolder.label}</span>
+                <span class="ref-count">{refFolder.count}</span>
+              </button>
+              <div class="row-actions">
+                <button
+                  type="button"
+                  class="icon-btn"
+                  title={`Atualizar os arquivos de ${refFolder.label}`}
+                  aria-label={`Atualizar os arquivos de ${refFolder.label}`}
+                  onclick={() => void store.refreshFolder(refFolder.path)}
+                >
+                  <RefreshCw size={12} strokeWidth={1.7} />
+                </button>
+                <button
+                  type="button"
+                  class="icon-btn"
+                  title={`Remover ${refFolder.label}`}
+                  aria-label={`Remover ${refFolder.label}`}
+                  onclick={() => store.removeFolder(refFolder.path)}
+                >
+                  <X size={12} strokeWidth={1.7} />
+                </button>
+              </div>
+            </li>
+          {/each}
+        </ul>
       {/if}
     </section>
 
@@ -876,19 +936,6 @@
       <div class="storage-fill" style:width={`${Math.max(1.5, storagePercent)}%`}></div>
     </div>
     <div class="foot-actions">
-      {#if project.storagePath}
-        <button
-          type="button"
-          class="link-btn"
-          title={project.storagePath}
-          onclick={() => void store.revealProjectStorage()}
-        >
-          <FolderOpen size={12} strokeWidth={1.7} /> Pasta do projeto
-        </button>
-      {/if}
-      <button type="button" class="link-btn" onclick={() => revealProjectFolder()}>
-        <FolderOpen size={12} strokeWidth={1.7} /> Pasta de dados
-      </button>
       <button
         type="button"
         class="link-btn"
@@ -910,7 +957,11 @@
   <ContextMenu
     x={menu.x}
     y={menu.y}
-    label={menu.target.type === 'folder' ? 'Ações da pasta' : 'Ações do arquivo'}
+    label={menu.target.type === 'project'
+      ? 'Ações do projeto'
+      : menu.target.type === 'folder'
+        ? 'Ações da pasta'
+        : 'Ações do arquivo'}
     items={menuItems}
     onpick={runMenuAction}
     onclose={() => (menu = null)}
@@ -936,9 +987,10 @@
 
   .project-head {
     display: flex;
-    align-items: flex-start;
+    align-items: center;
     gap: 8px;
     padding: 14px 10px 10px 14px;
+    cursor: context-menu;
   }
 
   .project-text {
@@ -965,56 +1017,11 @@
     white-space: nowrap;
   }
 
-
-  /* Pastas apontadas: chips discretos logo abaixo do nome do projeto. */
-  .folders-list {
-    display: flex;
-    flex-direction: column;
-    gap: 4px;
-    padding: 0 8px 8px 12px;
-  }
-
-  .folder-line {
-    display: flex;
-    align-items: center;
-    gap: 2px;
-    min-width: 0;
-  }
-
-  .folder-chip {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    min-width: 0;
-    height: 22px;
-    padding: 0 8px;
-    border-radius: 5px;
-    border: 1px solid var(--border);
-    background: var(--surface);
-    color: var(--muted-foreground);
+  .ref-count {
     font-family: var(--font-mono);
-    font-size: 10.5px;
-    transition:
-      background-color 120ms ease,
-      border-color 120ms ease,
-      color 120ms ease;
-  }
-
-  .folder-chip:hover {
-    background: var(--accent-soft);
-    border-color: color-mix(in srgb, var(--accent) 35%, var(--border));
-    color: var(--accent);
-  }
-
-  .folder-chip--empty {
-    border-style: dashed;
-    background: transparent;
-  }
-
-  .folder-label {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    font-size: 10px;
+    color: var(--muted-foreground);
+    flex: none;
   }
 
   .icon-btn {
@@ -1312,11 +1319,6 @@
 
   .row-input:focus {
     box-shadow: 0 0 0 2px var(--accent-soft);
-  }
-
-  .row-main :global(.file-kind-badge) {
-    flex: none;
-    margin-right: 2px;
   }
 
   .row-out {

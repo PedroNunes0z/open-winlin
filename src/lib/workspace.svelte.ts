@@ -415,6 +415,62 @@ class WorkspaceStore {
     this.save();
   }
 
+  duplicateProject(id: string): void {
+    const source = this.data.projects.find((item) => item.id === id);
+    if (!source) return;
+
+    const folderMap = new Map<string, string>();
+    for (const folder of source.promptFolders) folderMap.set(folder.id, uid('pdir'));
+
+    const noteMap = new Map<string, string>();
+    const notes = source.notes.map((note) => {
+      const nextId = uid('note');
+      noteMap.set(note.id, nextId);
+      return { ...note, id: nextId };
+    });
+
+    const copy: Project = {
+      id: uid('proj'),
+      name: `${source.name} (cópia)`,
+      createdAt: nowIso(),
+      folders: source.folders.map((folder) => ({ path: folder.path, files: [...folder.files] })),
+      folder: source.folder,
+      storagePath: '',
+      promptFolders: source.promptFolders.map((folder) => ({
+        ...folder,
+        id: folderMap.get(folder.id) ?? uid('pdir'),
+        parentId: folder.parentId ? (folderMap.get(folder.parentId) ?? null) : null,
+      })),
+      files: [...source.files],
+      prompts: source.prompts.map((prompt) => ({
+        ...prompt,
+        id: uid('prompt'),
+        folderId: prompt.folderId ? (folderMap.get(prompt.folderId) ?? null) : null,
+        diskPath: undefined,
+      })),
+      attachments: source.attachments.map((attachment) => ({
+        ...attachment,
+        id: uid('att'),
+        file: attachment.data ? '' : attachment.file,
+      })),
+      apis: source.apis.map((api) => ({ ...api, id: uid('api') })),
+      ides: source.ides.map((ide) => ({ ...ide, id: uid('ide') })),
+      websites: source.websites.map((site) => ({ ...site, id: uid('site') })),
+      board: { columns: source.board.columns.map((column) => ({ ...column })) },
+      tasks: source.tasks.map((task) => ({
+        ...task,
+        id: uid('task'),
+      })),
+      notes,
+      activeNoteId: source.activeNoteId ? (noteMap.get(source.activeNoteId) ?? null) : null,
+    };
+
+    this.data.projects.push(copy);
+    this.selectProject(copy.id);
+    this.save();
+    this.notify('Projeto duplicado.');
+  }
+
   deleteProject(id: string): void {
     if (this.data.projects.length <= 1) {
       this.notify('É preciso manter ao menos um projeto.', 'error');

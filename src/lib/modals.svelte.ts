@@ -43,6 +43,7 @@ interface MentionPreviewState {
 class Modals {
   createProject = $state(false);
   createPrompt = $state(false);
+  exportPrompt = $state(false);
   projectSearch = $state(false);
   rename = $state<RenameState | null>(null);
   confirm = $state<ConfirmState | null>(null);
@@ -76,6 +77,15 @@ class Modals {
 
   ask(state: ConfirmState): void {
     this.confirm = state;
+  }
+
+  askDeleteProject(name: string, action: () => void): void {
+    this.ask({
+      title: 'Excluir projeto?',
+      message: `O projeto "${name}" e todos os arquivos, anexos, tarefas e notas dele serão removidos. Não dá para desfazer.`,
+      confirmLabel: 'Excluir projeto',
+      action,
+    });
   }
 
   askDeletePrompt(name: string, action: () => void): void {
