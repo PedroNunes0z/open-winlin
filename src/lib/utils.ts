@@ -192,11 +192,3 @@ export function slugFileName(name: string): string {
     .trim();
   return `${base || 'arquivo'}.${extension}`;
 }
-
-export function isMac(): boolean {
-  return typeof navigator !== 'undefined' && /Mac|iPhone|iPad/i.test(navigator.platform);
-}
-
-export function shortcutLabel(keys: string): string {
-  return isMac() ? keys.replace(/Ctrl/g, '⌘').replace(/Shift/g, '⇧').replace(/Alt/g, '⌥') : keys;
-}

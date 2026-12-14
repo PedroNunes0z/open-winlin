@@ -4,8 +4,9 @@
   let {
     open = $bindable(false),
     title,
+    wide = false,
     children,
-  }: { open?: boolean; title: string; children?: Snippet } = $props();
+  }: { open?: boolean; title: string; wide?: boolean; children?: Snippet } = $props();
 </script>
 
 {#if open}
@@ -16,7 +17,7 @@
       aria-label="Fechar painel"
       onclick={() => (open = false)}
     ></button>
-    <div class="sheet" role="dialog" aria-modal="true" aria-label={title} tabindex="-1">
+    <div class="sheet" class:sheet--wide={wide} role="dialog" aria-modal="true" aria-label={title} tabindex="-1">
       <header class="sheet-head">
         <h2>{title}</h2>
         <button type="button" class="tool-btn h-7 w-7 justify-center p-0" aria-label="Fechar" onclick={() => (open = false)}>
@@ -59,6 +60,10 @@
     display: flex;
     flex-direction: column;
     animation: sheet-in 200ms cubic-bezier(0.2, 0.8, 0.3, 1);
+  }
+
+  .sheet--wide {
+    width: min(760px, 100vw);
   }
 
   .sheet-head {

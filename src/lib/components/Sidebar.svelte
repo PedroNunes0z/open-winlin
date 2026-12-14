@@ -4,7 +4,9 @@
     ChevronRight,
     Copy,
     ExternalLink,
+    FilePlus,
     FileText,
+    Folder,
     FolderOpen,
     FolderPlus,
     Globe,
@@ -14,10 +16,8 @@
     Plus,
     RefreshCw,
     RotateCcw,
-    Star,
-    StickyNote,
     Sparkles,
-    Tag,
+    StickyNote,
     Terminal,
     Trash2,
     X,
@@ -31,38 +31,246 @@
   import { store } from '$lib/workspace.svelte';
   import { formatBytes } from '$lib/utils';
   import type { Prompt } from '$lib/types';
+  import type { PromptOutlineRow } from '$lib/prompt-tree';
   import AttachmentThumb from './AttachmentThumb.svelte';
   import FileKindBadge from './FileKindBadge.svelte';
+  import ContextMenu from './ui/ContextMenu.svelte';
+  import type { ContextMenuItem } from './ui/ContextMenu.svelte';
 
   let libraryMenuOpen = $state(false);
   let dragDepth = $state(0);
-  let collapsedGroups = $state<Record<string, boolean>>({});
+  let collapsedFolders = $state<Record<string, boolean>>({});
 
   const project = $derived(store.project);
-  const favoritePrompts = $derived(project.prompts.filter((item) => item.favorite));
-  const groupedPrompts = $derived.by(() => {
-    const map = new Map<string, Prompt[]>();
-    const ungrouped: Prompt[] = [];
-    for (const item of project.prompts) {
-      if (item.favorite) continue;
-      const group = item.group?.trim() ?? '';
-      if (!group) {
-        ungrouped.push(item);
-      } else {
-        const list = map.get(group) ?? [];
-        list.push(item);
-        map.set(group, list);
+
+  /* ---------------- árvore de arquivos ---------------- */
+
+  /** Linhas visíveis na ordem do VS Code: pastas primeiro, depois os arquivos. */
+  const rows = $derived.by<PromptOutlineRow[]>(() => {
+    const out: PromptOutlineRow[] = [];
+    let hiddenBelow: number | null = null;
+    for (const row of store.promptOutline) {
+      /* Pasta recolhida esconde todo o ramo abaixo dela. */
+      if (hiddenBelow !== null) {
+        if (row.depth > hiddenBelow) continue;
+        hiddenBelow = null;
+      }
+      out.push(row);
+      if (row.type === 'folder' && collapsedFolders[row.folder.id]) hiddenBelow = row.depth;
+    }
+    return out;
+  });
+
+  const isEmptyTree = $derived(project.prompts.length === 0 && project.promptFolders.length === 0);
+
+  function setCollapsed(id: string, collapsed: boolean) {
+    collapsedFolders = { ...collapsedFolders, [id]: collapsed };
+  }
+
+  function toggleFolder(id: string) {
+    setCollapsed(id, !collapsedFolders[id]);
+  }
+
+  /* ---------------- menu de contexto ---------------- */
+
+  type MenuTarget = { type: 'file' | 'folder'; id: string };
+  let menu = $state<{ target: MenuTarget; mode: 'main' | 'move'; x: number; y: number } | null>(null);
+
+  const menuPrompt = $derived(
+    menu?.target.type === 'file' ? project.prompts.find((item) => item.id === menu?.target.id) : undefined,
+  );
+  const menuFolder = $derived(
+    menu?.target.type === 'folder' ? project.promptFolders.find((item) => item.id === menu?.target.id) : undefined,
+  );
+
+  /** Pastas possíveis como destino, sem a própria pasta nem suas subpastas. */
+  const moveTargets = $derived.by<ContextMenuItem[]>(() => {
+    if (menu?.mode !== 'move') return [];
+    const blocked =
+      menu.target.type === 'folder' ? store.promptFolderDescendants(menu.target.id) : new Set<string>();
+    return store.promptFolderOptions
+      .filter((option) => !blocked.has(option.id))
+      .map((option) => ({ id: `move:${option.id}`, label: option.label, icon: Folder }));
+  });
+
+  const menuItems = $derived.by<ContextMenuItem[]>(() => {
+    if (!menu) return [];
+    const prompt = menuPrompt;
+    const folder = menuFolder;
+    if (menu.mode === 'move') {
+      return [
+        { id: 'move:root', label: 'Raiz do projeto', icon: FolderOpen },
+        ...moveTargets,
+        { id: 'move-back', label: 'Voltar', separated: true },
+      ];
+    }
+    if (prompt) {
+      return [
+        { id: 'open', label: 'Abrir', icon: FileText },
+        { id: 'rename', label: 'Renomear…', icon: Pencil },
+        { id: 'duplicate', label: 'Duplicar', icon: Copy },
+        { id: 'move', label: 'Mover para…', icon: Folder, separated: true },
+        { id: 'delete', label: 'Excluir…', icon: Trash2, danger: true, separated: true },
+      ];
+    }
+    if (folder) {
+      return [
+        { id: 'new-file', label: 'Novo arquivo aqui', icon: FilePlus },
+        { id: 'new-folder', label: 'Nova subpasta', icon: FolderPlus },
+        { id: 'rename', label: 'Renomear pasta…', icon: Pencil, separated: true },
+        { id: 'move', label: 'Mover para…', icon: Folder },
+        { id: 'delete', label: 'Excluir pasta…', icon: Trash2, danger: true, separated: true },
+      ];
+    }
+    return [];
+  });
+
+  function openMenu(event: MouseEvent, target: MenuTarget) {
+    event.preventDefault();
+    event.stopPropagation();
+    menu = { target, mode: 'main', x: event.clientX, y: event.clientY };
+  }
+
+  /** Abre o menu pelo teclado (Menu ou Shift+F10), ancorado na linha. */
+  function openMenuFromKey(event: KeyboardEvent, target: MenuTarget) {
+    if (event.key !== 'ContextMenu' && !(event.shiftKey && event.key === 'F10')) return;
+    event.preventDefault();
+    const rect = (event.currentTarget as HTMLElement).getBoundingClientRect();
+    menu = { target, mode: 'main', x: rect.left + 12, y: rect.bottom - 4 };
+  }
+
+  async function runMenuAction(id: string) {
+    const current = menu;
+    if (!current) return;
+    const { target } = current;
+    const prompt = menuPrompt;
+    const folder = menuFolder;
+
+    if (id === 'move-back') {
+      menu = { ...current, mode: 'main' };
+      return;
+    }
+    if (id === 'move') {
+      menu = { ...current, mode: 'move' };
+      return;
+    }
+    if (id.startsWith('move:')) {
+      const destination = id === 'move:root' ? null : id.slice('move:'.length);
+      menu = null;
+      moveItem(target, destination);
+      return;
+    }
+
+    menu = null;
+    if (target.type === 'file' && prompt) {
+      if (id === 'open') store.openPrompt(prompt.id);
+      else if (id === 'rename') modals.rename = { kind: 'prompt', id: prompt.id, value: prompt.name };
+      else if (id === 'duplicate') store.duplicatePrompt(prompt.id);
+      else if (id === 'delete') modals.askDeletePrompt(prompt.name, () => store.deletePrompt(prompt.id));
+      return;
+    }
+    if (target.type === 'folder' && folder) {
+      if (id === 'new-file') {
+        newFile(folder.id);
+      } else if (id === 'new-folder') {
+        modals.promptFolder = { parentId: folder.id };
+      } else if (id === 'rename') {
+        modals.rename = { kind: 'folder', id: folder.id, value: folder.name };
+      } else if (id === 'delete') {
+        modals.askDeleteFolder(folder.name, () => store.deletePromptFolder(folder.id));
       }
     }
-    const groups = [...map.entries()]
-      .sort(([a], [b]) => a.localeCompare(b, 'pt-BR'))
-      .map(([name, items]) => ({ name, items }));
-    return { groups, ungrouped };
-  });
-  const hasOrganization = $derived(favoritePrompts.length > 0 || groupedPrompts.groups.length > 0);
+  }
 
-  function toggleGroup(name: string) {
-    collapsedGroups = { ...collapsedGroups, [name]: !collapsedGroups[name] };
+  /* ---------------- arrastar para mover ---------------- */
+
+  const PROMPT_DRAG = 'application/x-winlin-prompt';
+  let draggedItem = $state<MenuTarget | null>(null);
+  let dropFolderId = $state<string | null>(null);
+  let rootDropActive = $state(false);
+
+  function isPromptDrag(event: DragEvent): boolean {
+    return Array.from(event.dataTransfer?.types ?? []).includes(PROMPT_DRAG);
+  }
+
+  function clearDrag() {
+    draggedItem = null;
+    dropFolderId = null;
+    rootDropActive = false;
+  }
+
+  function moveItem(target: MenuTarget, destination: string | null) {
+    if (target.type === 'file') store.movePromptToFolder(target.id, destination);
+    else store.movePromptFolder(target.id, destination);
+  }
+
+  function onItemDragStart(event: DragEvent, target: MenuTarget) {
+    draggedItem = target;
+    if (!event.dataTransfer) return;
+    event.dataTransfer.effectAllowed = 'move';
+    event.dataTransfer.setData(PROMPT_DRAG, JSON.stringify(target));
+    event.dataTransfer.setData('text/plain', target.id);
+  }
+
+  function onItemDragEnd() {
+    clearDrag();
+  }
+
+  function readDrag(event: DragEvent): MenuTarget | null {
+    const raw = event.dataTransfer?.getData(PROMPT_DRAG);
+    if (!raw) return null;
+    try {
+      const parsed = JSON.parse(raw) as MenuTarget;
+      return parsed?.id && (parsed.type === 'file' || parsed.type === 'folder') ? parsed : null;
+    } catch {
+      return null;
+    }
+  }
+
+  /** Aceita o arrasto sobre um destino: sem isso o navegador recusa a soltura. */
+  function dragOverTarget(event: DragEvent): boolean {
+    if (!isPromptDrag(event)) return false;
+    event.preventDefault();
+    if (event.dataTransfer) event.dataTransfer.dropEffect = 'move';
+    return true;
+  }
+
+  /** Solta num destino (pasta ou raiz); devolve se o item realmente mudou de lugar. */
+  function dropOn(event: DragEvent, destination: string | null): boolean {
+    if (!isPromptDrag(event)) return false;
+    event.preventDefault();
+    event.stopPropagation();
+    const dragged = readDrag(event);
+    clearDrag();
+    if (!dragged || dragged.id === destination) return false;
+    moveItem(dragged, destination);
+    return true;
+  }
+
+  function onFolderDragOver(event: DragEvent, folderId: string) {
+    if (!dragOverTarget(event)) return;
+    event.stopPropagation();
+    dropFolderId = folderId;
+    rootDropActive = false;
+  }
+
+  function onFolderDrop(event: DragEvent, folderId: string) {
+    if (!dropOn(event, folderId)) return;
+    /* Pasta fechada que recebeu item abre, senão o movimento some da vista. */
+    if (collapsedFolders[folderId]) setCollapsed(folderId, false);
+  }
+
+  function onRootDragOver(event: DragEvent) {
+    if (dragOverTarget(event)) rootDropActive = true;
+  }
+
+  function onRootDrop(event: DragEvent) {
+    dropOn(event, null);
+  }
+
+  function newFile(folderId: string | null = null) {
+    if (folderId && collapsedFolders[folderId]) setCollapsed(folderId, false);
+    modals.openCreatePrompt(folderId);
   }
   const libraryKinds: { id: LibraryKind; label: string; icon: typeof KeyRound }[] = [
     { id: 'api', label: 'API', icon: KeyRound },
@@ -238,177 +446,136 @@
     </button>
   </nav>
 
-  <div class="scroll">
-    <section class="group">
+  <div class="scroll" onscroll={() => (menu = null)}>
+    <section
+      class="group group--tree"
+      role="group"
+      aria-label="Arquivos"
+      data-root-drop={rootDropActive}
+      ondragover={onRootDragOver}
+      ondragleave={() => (rootDropActive = false)}
+      ondrop={onRootDrop}
+    >
       <div class="group-head">
         <span class="group-label">Arquivos</span>
         <button
           type="button"
           class="icon-btn"
-          title="Novo arquivo"
-          onclick={() => (modals.createPrompt = true)}
+          title="Nova pasta"
+          aria-label="Nova pasta"
+          onclick={() => (modals.promptFolder = { parentId: null })}
+        >
+          <FolderPlus size={13} strokeWidth={1.8} />
+        </button>
+        <button
+          type="button"
+          class="icon-btn"
+          title="Novo arquivo (Ctrl+N)"
+          aria-label="Novo arquivo"
+          onclick={() => newFile(null)}
         >
           <Plus size={13} strokeWidth={2} />
         </button>
       </div>
-      {#if project.prompts.length === 0}
-        <p class="empty-hint">Nenhum arquivo ainda. Crie o primeiro para começar.</p>
+      {#if isEmptyTree}
+        <p class="empty-hint">
+          Nenhum arquivo ainda. Crie um arquivo ou uma pasta para organizar o projeto.
+        </p>
       {/if}
 
-      {#snippet promptRow(prompt: Prompt)}
+      {#snippet fileRow(prompt: Prompt, depth: number)}
         {@const promptKind = fileKind(prompt.name)}
-        <li class="row" data-active={store.data.activePromptId === prompt.id}>
+        {@const promptPath = store.promptFolderPath(prompt.folderId)}
+        <li
+          class="tree-row"
+          role="treeitem"
+          aria-selected={store.data.activePromptId === prompt.id}
+          data-active={store.data.activePromptId === prompt.id}
+          data-dragging={draggedItem?.type === 'file' && draggedItem.id === prompt.id}
+          style:--depth={depth}
+          draggable="true"
+          ondragstart={(event) => onItemDragStart(event, { type: 'file', id: prompt.id })}
+          ondragend={onItemDragEnd}
+        >
           <button
             type="button"
-            class="row-main"
+            class="tree-main"
             onclick={() => store.openPrompt(prompt.id)}
-            title={prompt.group ? `${prompt.name} · ${prompt.group}` : prompt.name}
+            oncontextmenu={(event) => openMenu(event, { type: 'file', id: prompt.id })}
+            onkeydown={(event) => openMenuFromKey(event, { type: 'file', id: prompt.id })}
+            title={promptPath
+              ? `${prompt.name} · ${promptPath}`
+              : `${prompt.name} — clique com o botão direito para as opções`}
           >
+            <span class="twisty" aria-hidden="true"></span>
             <span class="row-icon">
-              {#if prompt.favorite}
-                <Star size={12} strokeWidth={1.8} class="star-filled" />
-              {:else}
-                <FileText size={13} strokeWidth={1.7} />
-              {/if}
+              <FileText size={13} strokeWidth={1.7} />
             </span>
             <span class="row-name">{stripFileExtension(prompt.name) || prompt.name}</span>
             <FileKindBadge kind={promptKind} />
           </button>
-          <div class="row-actions">
-            <button
-              type="button"
-              class="icon-btn"
-              class:is-favorite={prompt.favorite}
-              title={prompt.favorite ? 'Remover dos favoritos' : 'Fixar nos favoritos'}
-              aria-label={prompt.favorite ? 'Remover dos favoritos' : 'Fixar nos favoritos'}
-              onclick={() => store.toggleFavoritePrompt(prompt.id)}
-            >
-              <Star size={12} strokeWidth={1.8} />
-            </button>
-            <button
-              type="button"
-              class="icon-btn"
-              title={prompt.group ? `Grupo: ${prompt.group}` : 'Definir grupo'}
-              aria-label="Definir grupo"
-              onclick={() =>
-                (modals.promptGroup = { id: prompt.id, name: prompt.name, group: prompt.group ?? '' })}
-            >
-              <Tag size={12} strokeWidth={1.7} />
-            </button>
-            <button
-              type="button"
-              class="icon-btn"
-              title="Duplicar arquivo"
-              aria-label="Duplicar arquivo"
-              onclick={() => store.duplicatePrompt(prompt.id)}
-            >
-              <Copy size={12} strokeWidth={1.7} />
-            </button>
-            <button
-              type="button"
-              class="icon-btn"
-              title="Renomear"
-              aria-label="Renomear"
-              onclick={() =>
-                (modals.rename = { kind: 'prompt', id: prompt.id, value: prompt.name })}
-            >
-              <Pencil size={12} strokeWidth={1.7} />
-            </button>
-            <button
-              type="button"
-              class="icon-btn"
-              title="Excluir"
-              aria-label="Excluir"
-              onclick={() =>
-                modals.askDeletePrompt(prompt.name, () => store.deletePrompt(prompt.id))}
-            >
-              <Trash2 size={12} strokeWidth={1.7} />
-            </button>
-          </div>
         </li>
       {/snippet}
 
-      {#if hasOrganization}
-        {#if favoritePrompts.length > 0}
-          <div class="subgroup">
-            <button
-              type="button"
-              class="subgroup-head"
-              onclick={() => toggleGroup('__fav__')}
-            >
-              {#if collapsedGroups['__fav__']}
-                <ChevronRight size={11} strokeWidth={2} />
-              {:else}
-                <ChevronDown size={11} strokeWidth={2} />
-              {/if}
-              <span>Favoritos</span>
-              <span class="subgroup-count">{favoritePrompts.length}</span>
-            </button>
-            {#if !collapsedGroups['__fav__']}
-              <ul class="list">
-                {#each favoritePrompts as prompt (prompt.id)}
-                  {@render promptRow(prompt)}
-                {/each}
-              </ul>
+      {#if rows.length > 0}
+        <ul class="tree" role="tree" aria-label="Arquivos do projeto">
+          {#each rows as row (row.type === 'folder' ? `folder:${row.folder.id}` : row.prompt.id)}
+            {#if row.type === 'folder'}
+              {@const folderId = row.folder.id}
+              {@const collapsed = collapsedFolders[folderId]}
+              <li
+                class="tree-row"
+                role="treeitem"
+                aria-expanded={!collapsed}
+                aria-selected={false}
+                data-drop={dropFolderId === folderId}
+                data-dragging={draggedItem?.type === 'folder' && draggedItem.id === folderId}
+                style:--depth={row.depth}
+                draggable="true"
+                ondragstart={(event) => onItemDragStart(event, { type: 'folder', id: folderId })}
+                ondragend={onItemDragEnd}
+                ondragover={(event) => onFolderDragOver(event, folderId)}
+                ondragleave={() => {
+                  if (dropFolderId === folderId) dropFolderId = null;
+                }}
+                ondrop={(event) => onFolderDrop(event, folderId)}
+              >
+                <button
+                  type="button"
+                  class="tree-main"
+                  onclick={() => toggleFolder(folderId)}
+                  oncontextmenu={(event) => openMenu(event, { type: 'folder', id: folderId })}
+                  onkeydown={(event) => openMenuFromKey(event, { type: 'folder', id: folderId })}
+                  title={store.promptFolderPath(folderId)}
+                >
+                  <span class="twisty">
+                    {#if collapsed}
+                      <ChevronRight size={11} strokeWidth={2} />
+                    {:else}
+                      <ChevronDown size={11} strokeWidth={2} />
+                    {/if}
+                  </span>
+                  <span class="row-icon">
+                    {#if collapsed}
+                      <Folder size={13} strokeWidth={1.7} />
+                    {:else}
+                      <FolderOpen size={13} strokeWidth={1.7} />
+                    {/if}
+                  </span>
+                  <span class="row-name">{row.folder.name}</span>
+                </button>
+              </li>
+            {:else}
+              {@render fileRow(row.prompt, row.depth)}
             {/if}
-          </div>
-        {/if}
-
-        {#each groupedPrompts.groups as folder (folder.name)}
-          <div class="subgroup">
-            <button
-              type="button"
-              class="subgroup-head"
-              onclick={() => toggleGroup(folder.name)}
-            >
-              {#if collapsedGroups[folder.name]}
-                <ChevronRight size={11} strokeWidth={2} />
-              {:else}
-                <ChevronDown size={11} strokeWidth={2} />
-              {/if}
-              <span class="subgroup-name">{folder.name}</span>
-              <span class="subgroup-count">{folder.items.length}</span>
-            </button>
-            {#if !collapsedGroups[folder.name]}
-              <ul class="list">
-                {#each folder.items as prompt (prompt.id)}
-                  {@render promptRow(prompt)}
-                {/each}
-              </ul>
-            {/if}
-          </div>
-        {/each}
-
-        {#if groupedPrompts.ungrouped.length > 0}
-          <div class="subgroup">
-            <button
-              type="button"
-              class="subgroup-head"
-              onclick={() => toggleGroup('__other__')}
-            >
-              {#if collapsedGroups['__other__']}
-                <ChevronRight size={11} strokeWidth={2} />
-              {:else}
-                <ChevronDown size={11} strokeWidth={2} />
-              {/if}
-              <span>Outros</span>
-              <span class="subgroup-count">{groupedPrompts.ungrouped.length}</span>
-            </button>
-            {#if !collapsedGroups['__other__']}
-              <ul class="list">
-                {#each groupedPrompts.ungrouped as prompt (prompt.id)}
-                  {@render promptRow(prompt)}
-                {/each}
-              </ul>
-            {/if}
-          </div>
-        {/if}
-      {:else}
-        <ul class="list">
-          {#each project.prompts as prompt (prompt.id)}
-            {@render promptRow(prompt)}
           {/each}
         </ul>
+      {/if}
+
+      {#if draggedItem}
+        <div class="root-hint" data-active={rootDropActive}>
+          Solte aqui para mover para a raiz
+        </div>
       {/if}
     </section>
 
@@ -629,6 +796,17 @@
   </div>
 </aside>
 
+{#if menu}
+  <ContextMenu
+    x={menu.x}
+    y={menu.y}
+    label={menu.target.type === 'folder' ? 'Ações da pasta' : 'Ações do arquivo'}
+    items={menuItems}
+    onpick={runMenuAction}
+    onclose={() => (menu = null)}
+  />
+{/if}
+
 <style>
   .sidebar {
     display: flex;
@@ -790,50 +968,94 @@
     opacity: 0.8;
   }
 
-  .subgroup {
-    margin-bottom: 6px;
+  /* ---------------- árvore de arquivos ---------------- */
+
+  .tree {
+    list-style: none;
+    margin: 2px 0 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
   }
 
-  .subgroup-head {
+  .tree-row {
     display: flex;
     align-items: center;
-    gap: 5px;
-    width: 100%;
-    padding: 3px 6px;
     border-radius: 5px;
-    font-size: 11px;
-    font-weight: 500;
-    color: var(--muted-foreground);
-    text-align: left;
+    transition: background-color 120ms ease;
   }
 
-  .subgroup-head:hover {
+  .tree-row:hover {
     background: var(--surface-2);
-    color: var(--foreground);
   }
 
-  .subgroup-name {
-    flex: 1;
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+  .tree-row[data-active='true'] {
+    background: var(--accent-soft);
   }
 
-  .subgroup-count {
-    margin-left: auto;
-    font-family: var(--font-mono);
-    font-size: 10px;
-    opacity: 0.7;
+  .tree-row[data-dragging='true'] {
+    opacity: 0.45;
   }
 
-  .icon-btn.is-favorite,
-  .row-icon :global(.star-filled) {
+  /* Destino do arrasto: a pasta inteira fica evidente. */
+  .tree-row[data-drop='true'] {
+    background: var(--accent-soft);
+    outline: 1px dashed var(--accent);
+    outline-offset: -1px;
+  }
+
+  .tree-row[data-drop='true'] .row-name {
     color: var(--accent);
   }
 
-  .row-icon :global(.star-filled) {
-    fill: currentColor;
+  .tree-main {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex: 1;
+    min-width: 0;
+    height: 26px;
+    padding: 0 6px 0 calc(2px + var(--depth, 0) * 12px);
+    color: var(--foreground);
+    text-align: left;
+  }
+
+  .twisty {
+    display: grid;
+    place-items: center;
+    width: 11px;
+    flex: none;
+    color: var(--muted-foreground);
+  }
+
+  .tree-row[data-active='true'] .row-name {
+    color: var(--accent);
+    font-weight: 500;
+  }
+
+  .tree-row[data-active='true'] .row-icon,
+  .tree-row[data-active='true'] .twisty {
+    color: var(--accent);
+  }
+
+  /* Com uma linha de arquivo arrastando, a seção aceita soltar na raiz. */
+  .root-hint {
+    margin: 4px 6px 0;
+    padding: 5px 8px;
+    border: 1px dashed var(--border);
+    border-radius: 6px;
+    color: var(--muted-foreground);
+    font-family: var(--font-mono);
+    font-size: 10px;
+    text-align: center;
+    pointer-events: none;
+  }
+
+  .root-hint[data-active='true'] {
+    border-color: var(--accent);
+    background: var(--accent-soft);
+    color: var(--accent);
   }
 
   .scroll {

@@ -27,7 +27,7 @@
         hint: 'Ctrl N',
         group: 'Ações',
         action: () => {
-          modals.createPrompt = true;
+          modals.openCreatePrompt();
           store.paletteOpen = false;
         },
       },

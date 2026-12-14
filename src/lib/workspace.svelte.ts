@@ -8,7 +8,7 @@ import {
   type FileKind,
 } from './formats';
 import { flattenFolderFiles, folderKey, folderLabels, normalizeWorkspace } from './normalize';
-import { createSeedWorkspace } from './seed';
+import { BOARD_COLUMNS, createSeedWorkspace } from './seed';
 import type {
   ApiItem,
   Attachment,
@@ -16,12 +16,14 @@ import type {
   Note,
   Project,
   Prompt,
+  PromptFolder,
   SiteItem,
   StickyColor,
   Task,
   Workspace,
   WorkspaceView,
 } from './types';
+import { promptFolderDescendants, promptFolderTrail, promptOutline, type PromptOutlineRow } from './prompt-tree';
 import { isTextFileName, joinPath, mimeFromName, nowIso, sha256Hex, uid } from './utils';
 import * as native from './native';
 import { secrets } from './secrets.svelte';
@@ -105,13 +107,120 @@ class WorkspaceStore {
       .filter((prompt): prompt is Prompt => Boolean(prompt));
   }
 
-  get projectGroups(): string[] {
-    const groups = new Set<string>();
-    for (const prompt of this.project.prompts) {
-      const group = prompt.group?.trim();
-      if (group) groups.add(group);
+  /** Pastas e arquivos na ordem de leitura da lateral: pasta, seu conteúdo, depois irmãos. */
+  get promptOutline(): PromptOutlineRow[] {
+    return promptOutline(this.project);
+  }
+
+  /** Pastas numa lista achatada, para os seletores "pasta de destino". */
+  get promptFolderOptions(): { id: string; label: string }[] {
+    return this.promptOutline.flatMap((row) =>
+      row.type === 'folder'
+        ? [{ id: row.folder.id, label: `${'\u00a0\u00a0'.repeat(row.depth)}${row.folder.name}` }]
+        : [],
+    );
+  }
+
+  /** Caminho da pasta (`Marketing/Posts`), usado em títulos e buscas. */
+  promptFolderPath(id: string | null): string {
+    return promptFolderTrail(this.project, id)
+      .map((folder) => folder.name)
+      .join('/');
+  }
+
+  /** A pasta e todas as pastas dentro dela. */
+  promptFolderDescendants(id: string): Set<string> {
+    return promptFolderDescendants(this.project, id);
+  }
+
+  /** Pasta existente ou `null` (raiz): um id desconhecido nunca vira destino. */
+  #folderOrRoot(id: string | null): string | null {
+    return id && this.project.promptFolders.some((folder) => folder.id === id) ? id : null;
+  }
+
+  /** Nome já usado no mesmo nível, fora a própria pasta quando é um rename. */
+  #folderTaken(parentId: string | null, name: string, exceptId = ''): boolean {
+    return this.project.promptFolders.some(
+      (folder) =>
+        folder.id !== exceptId &&
+        folder.parentId === parentId &&
+        folder.name.toLowerCase() === name.toLowerCase(),
+    );
+  }
+
+  /** Destino em texto para os avisos: `Marketing/Posts` ou `a raiz`. */
+  #folderLabel(id: string | null): string {
+    return this.promptFolderPath(id) || 'a raiz';
+  }
+
+  createPromptFolder(parentId: string | null, name: string): string {
+    const clean = name.trim();
+    if (!clean) return '';
+    const parent = this.#folderOrRoot(parentId);
+    if (this.#folderTaken(parent, clean)) {
+      this.notify(`Já existe a pasta "${clean}" aqui.`, 'error');
+      return '';
     }
-    return [...groups].sort((a, b) => a.localeCompare(b, 'pt-BR'));
+    const folder: PromptFolder = { id: uid('folder'), name: clean, parentId: parent };
+    this.project.promptFolders.push(folder);
+    this.save();
+    return folder.id;
+  }
+
+  renamePromptFolder(id: string, name: string): void {
+    const folder = this.project.promptFolders.find((item) => item.id === id);
+    const clean = name.trim();
+    if (!folder || !clean || clean === folder.name) return;
+    if (this.#folderTaken(folder.parentId, clean, id)) {
+      this.notify(`Já existe a pasta "${clean}" aqui.`, 'error');
+      return;
+    }
+    folder.name = clean;
+    this.save();
+  }
+
+  /**
+   * Remove a pasta, as subpastas e devolve os arquivos para a pasta pai —
+   * excluir uma pasta da lateral não deve apagar texto de ninguém.
+   */
+  deletePromptFolder(id: string): void {
+    const folders = this.project.promptFolders;
+    const target = folders.find((folder) => folder.id === id);
+    if (!target) return;
+    const doomed = this.promptFolderDescendants(id);
+    const destination = target.parentId && doomed.has(target.parentId) ? null : target.parentId;
+    for (const prompt of this.project.prompts) {
+      if (prompt.folderId && doomed.has(prompt.folderId)) prompt.folderId = destination;
+    }
+    this.project.promptFolders = folders.filter((folder) => !doomed.has(folder.id));
+    this.save();
+    this.notify(`Pasta "${target.name}" removida; os arquivos foram para ${this.#folderLabel(destination)}.`);
+  }
+
+  movePromptToFolder(promptId: string, folderId: string | null): void {
+    const prompt = this.project.prompts.find((item) => item.id === promptId);
+    if (!prompt) return;
+    const target = this.#folderOrRoot(folderId);
+    if (prompt.folderId === target) return;
+    prompt.folderId = target;
+    prompt.updatedAt = nowIso();
+    this.save();
+    this.notify(`"${prompt.name}" movido para ${this.#folderLabel(target)}.`);
+  }
+
+  movePromptFolder(folderId: string, parentId: string | null): void {
+    const folders = this.project.promptFolders;
+    const folder = folders.find((item) => item.id === folderId);
+    if (!folder) return;
+    const target = this.#folderOrRoot(parentId);
+    if (target && this.promptFolderDescendants(folderId).has(target)) {
+      this.notify('Uma pasta não pode ir para dentro dela mesma.', 'error');
+      return;
+    }
+    if (folder.parentId === target) return;
+    folder.parentId = target;
+    this.save();
+    this.notify(`Pasta "${folder.name}" movida para ${this.#folderLabel(target)}.`);
   }
 
   isTabPinned(id: string): boolean {
@@ -260,13 +369,14 @@ class WorkspaceStore {
       folders: [],
       folder: '',
       storagePath: '',
+      promptFolders: [],
       files: [],
       prompts: [],
       attachments: [],
       apis: [],
       ides: [],
       websites: [],
-      board: { columns: createSeedWorkspace().projects[0].board.columns },
+      board: { columns: BOARD_COLUMNS() },
       tasks: [],
       notes: [],
       activeNoteId: null,
@@ -403,44 +513,49 @@ class WorkspaceStore {
   async #runProjectSync(): Promise<void> {
     try {
       const results = await native.syncProjects(
-        this.data.projects.map((project) => ({
-          id: project.id,
-          name: project.name,
-          createdAt: project.createdAt,
-          storagePath: project.storagePath,
-          prompts: project.prompts.map((prompt) => ({
-            id: prompt.id,
-            name: prompt.name,
-            content: prompt.content,
-            updatedAt: prompt.updatedAt,
-          })),
-          notes: project.notes.map((note) => ({
-            id: note.id,
-            text: note.text,
-            updatedAt: note.updatedAt,
-          })),
-          meta: {
-            folders: project.folders,
-            folder: project.folder,
-            files: project.files,
-            board: project.board,
-            tasks: project.tasks,
-            apis: project.apis.map((api) => ({ ...api, apiKey: '' })),
-            ides: project.ides,
-            websites: project.websites,
-            activeNoteId: project.activeNoteId,
-            attachments: project.attachments.map((attachment) => ({
-              id: attachment.id,
-              name: attachment.name,
-              mime: attachment.mime,
-              size: attachment.size,
-              path: attachment.path,
-              file: attachment.file,
-              hash: attachment.hash,
-              createdAt: attachment.createdAt,
+        this.data.projects.map((project) => {
+          return {
+            id: project.id,
+            name: project.name,
+            createdAt: project.createdAt,
+            storagePath: project.storagePath,
+            prompts: project.prompts.map((prompt) => ({
+              id: prompt.id,
+              name: prompt.name,
+              content: prompt.content,
+              updatedAt: prompt.updatedAt,
+              /* O disco espelha a lateral: o caminho vem da mesma regra da árvore. */
+              folder: promptFolderTrail(project, prompt.folderId).map((folder) => folder.name),
             })),
-          },
-        })),
+            notes: project.notes.map((note) => ({
+              id: note.id,
+              text: note.text,
+              updatedAt: note.updatedAt,
+            })),
+            meta: {
+              folders: project.folders,
+              folder: project.folder,
+              files: project.files,
+              promptFolders: project.promptFolders,
+              board: project.board,
+              tasks: project.tasks,
+              apis: project.apis.map((api) => ({ ...api, apiKey: '' })),
+              ides: project.ides,
+              websites: project.websites,
+              activeNoteId: project.activeNoteId,
+              attachments: project.attachments.map((attachment) => ({
+                id: attachment.id,
+                name: attachment.name,
+                mime: attachment.mime,
+                size: attachment.size,
+                path: attachment.path,
+                file: attachment.file,
+                hash: attachment.hash,
+                createdAt: attachment.createdAt,
+              })),
+            },
+          };
+        }),
       );
       let changed = false;
       for (const result of results) {
@@ -539,14 +654,13 @@ class WorkspaceStore {
 
   /* ---------------- prompts ---------------- */
 
-  createPrompt(name = '', kind: FileKind = 'md', group = ''): void {
+  createPrompt(name = '', kind: FileKind = 'md', folderId: string | null = null): void {
     const fileName = ensureFileName(name, kind);
     const prompt: Prompt = {
       id: uid('doc'),
       name: fileName,
       content: starterFor(fileKind(fileName)),
-      favorite: false,
-      group: group.trim(),
+      folderId: this.#folderOrRoot(folderId),
       createdAt: nowIso(),
       updatedAt: nowIso(),
     };
@@ -572,8 +686,7 @@ class WorkspaceStore {
       id: uid('doc'),
       name: candidate,
       content: source.content,
-      favorite: false,
-      group: source.group ?? '',
+      folderId: source.folderId ?? null,
       createdAt: nowIso(),
       updatedAt: nowIso(),
     };
@@ -582,21 +695,6 @@ class WorkspaceStore {
     this.openPrompt(copy.id);
     this.save();
     this.notify(`"${candidate}" duplicado.`);
-  }
-
-  toggleFavoritePrompt(id: string): void {
-    const prompt = this.project.prompts.find((item) => item.id === id);
-    if (!prompt) return;
-    prompt.favorite = !prompt.favorite;
-    this.save();
-  }
-
-  setPromptGroup(id: string, group: string): void {
-    const prompt = this.project.prompts.find((item) => item.id === id);
-    if (!prompt) return;
-    prompt.group = group.trim();
-    prompt.updatedAt = nowIso();
-    this.save();
   }
 
   addCustomAction(label: string, instruction: string): void {

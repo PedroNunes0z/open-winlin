@@ -2,10 +2,18 @@ export interface Prompt {
   id: string;
   name: string;
   content: string;
-  favorite?: boolean;
-  group?: string;
+  /** Pasta que contém o arquivo; `null` deixa o arquivo na raiz do projeto. */
+  folderId: string | null;
   createdAt: string;
   updatedAt: string;
+}
+
+/** Pasta da lateral, como no VS Code: contém arquivos e outras pastas. */
+export interface PromptFolder {
+  id: string;
+  name: string;
+  /** Pasta pai; `null` cria a pasta na raiz do projeto. */
+  parentId: string | null;
 }
 
 export interface Attachment {
@@ -95,6 +103,8 @@ export interface Project {
   folder: string;
   /** Pasta gerenciada pelo app no desktop, com prompts e histórico em arquivos. */
   storagePath: string;
+  /** Pastas da lateral que organizam os arquivos do projeto. */
+  promptFolders: PromptFolder[];
   /** Arquivos das pastas de referência, em caminhos relativos com barras normais. */
   files: string[];
   prompts: Prompt[];

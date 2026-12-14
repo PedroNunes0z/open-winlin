@@ -90,7 +90,7 @@
       }
       if (mod && key === 'n') {
         event.preventDefault();
-        modals.createPrompt = true;
+        modals.openCreatePrompt();
         return;
       }
       if (mod && event.shiftKey && key === 'c') {

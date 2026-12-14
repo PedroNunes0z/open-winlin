@@ -18,9 +18,9 @@
   let projectName = $state('');
   let promptName = $state('');
   let promptKind = $state<FileKind>('md');
-  let promptGroupCreate = $state('');
+  let promptFolderId = $state('');
+  let newFolderName = $state('');
   let renameValue = $state('');
-  let editGroupValue = $state('');
   let varValues = $state<Record<string, string>>({});
 
   let mentionLoading = $state(false);
@@ -38,7 +38,7 @@
     if (modals.createPrompt) {
       promptName = '';
       promptKind = 'md';
-      promptGroupCreate = '';
+      promptFolderId = modals.createPromptFolderId ?? '';
     }
   });
 
@@ -47,7 +47,7 @@
   });
 
   $effect(() => {
-    if (modals.promptGroup) editGroupValue = modals.promptGroup.group;
+    if (modals.promptFolder) newFolderName = '';
   });
 
   $effect(() => {
@@ -130,7 +130,7 @@
   }
 
   function createPrompt() {
-    store.createPrompt(promptName, promptKind, promptGroupCreate);
+    store.createPrompt(promptName, promptKind, promptFolderId || null);
     modals.createPrompt = false;
   }
 
@@ -138,15 +138,17 @@
     const rename = modals.rename;
     if (!rename) return;
     if (rename.kind === 'project') store.renameProject(rename.id, renameValue);
+    else if (rename.kind === 'folder') store.renamePromptFolder(rename.id, renameValue);
     else store.renamePrompt(rename.id, renameValue);
     modals.rename = null;
   }
 
-  function confirmPromptGroup() {
-    const target = modals.promptGroup;
+  function createFolder() {
+    const target = modals.promptFolder;
     if (!target) return;
-    store.setPromptGroup(target.id, editGroupValue);
-    modals.promptGroup = null;
+    const id = store.createPromptFolder(target.parentId, newFolderName);
+    modals.promptFolder = null;
+    if (id) store.notify(`Pasta "${newFolderName.trim()}" criada.`);
   }
 
   function confirmVariables(fill: boolean) {
@@ -239,20 +241,13 @@
       onkeydown={(event) => event.key === 'Enter' && createPrompt()}
     />
 
-    <label class="label label--spaced" for="prompt-group-create">Grupo (opcional)</label>
-    <input
-      id="prompt-group-create"
-      class="field"
-      bind:value={promptGroupCreate}
-      list="project-groups-list"
-      placeholder="ex.: Marketing, Engenharia, Templates"
-      onkeydown={(event) => event.key === 'Enter' && createPrompt()}
-    />
-    <datalist id="project-groups-list">
-      {#each store.projectGroups as group (group)}
-        <option value={group}></option>
+    <label class="label label--spaced" for="prompt-folder-create">Pasta</label>
+    <select id="prompt-folder-create" class="field" bind:value={promptFolderId}>
+      <option value="">Raiz do projeto</option>
+      {#each store.promptFolderOptions as folder (folder.id)}
+        <option value={folder.id}>{folder.label}</option>
       {/each}
-    </datalist>
+    </select>
   {/snippet}
   {#snippet footer()}
     <Button variant="ghost" onclick={() => (modals.createPrompt = false)}>Cancelar</Button>
@@ -263,8 +258,16 @@
 <Dialog
   open={Boolean(modals.rename)}
   onclose={() => (modals.rename = null)}
-  title={modals.rename?.kind === 'project' ? 'Renomear projeto' : 'Renomear arquivo'}
-  description="O nome aparece na lateral e no arquivo exportado. Troque a extensão para mudar o tipo."
+  title={modals.rename?.kind === 'project'
+    ? 'Renomear projeto'
+    : modals.rename?.kind === 'folder'
+      ? 'Renomear pasta'
+      : 'Renomear arquivo'}
+  description={modals.rename?.kind === 'project'
+    ? 'O nome aparece no topo da lateral e nos arquivos exportados.'
+    : modals.rename?.kind === 'folder'
+      ? 'O nome da pasta aparece só na lateral; os arquivos dentro dela não mudam.'
+      : 'O nome aparece na lateral e no arquivo exportado. Troque a extensão para mudar o tipo.'}
 >
   {#snippet children()}
     <label class="label" for="rename-value">Nome</label>
@@ -307,50 +310,26 @@
 </Dialog>
 
 <Dialog
-  open={Boolean(modals.promptGroup)}
-  onclose={() => (modals.promptGroup = null)}
-  title="Organizar em grupo"
-  description={modals.promptGroup ? `Defina um grupo ou pasta lógica para "${modals.promptGroup.name}".` : ''}
+  open={Boolean(modals.promptFolder)}
+  onclose={() => (modals.promptFolder = null)}
+  title="Nova pasta"
+  description={modals.promptFolder?.parentId
+    ? `A pasta nasce dentro de "${store.promptFolderPath(modals.promptFolder.parentId)}".`
+    : 'A pasta nasce na raiz do projeto e pode conter arquivos e outras pastas.'}
 >
   {#snippet children()}
-    <label class="label" for="edit-prompt-group">Nome do grupo</label>
+    <label class="label" for="new-folder-name">Nome da pasta</label>
     <input
-      id="edit-prompt-group"
+      id="new-folder-name"
       class="field"
-      bind:value={editGroupValue}
-      list="project-groups-list"
-      placeholder="Deixe vazio para remover do grupo"
-      onkeydown={(event) => event.key === 'Enter' && confirmPromptGroup()}
+      bind:value={newFolderName}
+      placeholder="ex.: Marketing"
+      onkeydown={(event) => event.key === 'Enter' && createFolder()}
     />
-    {#if store.projectGroups.length > 0}
-      <div class="group-chips">
-        {#each store.projectGroups as group (group)}
-          <button
-            type="button"
-            class="group-chip"
-            data-active={editGroupValue.trim() === group}
-            onclick={() => (editGroupValue = group)}
-          >
-            {group}
-          </button>
-        {/each}
-      </div>
-    {/if}
   {/snippet}
   {#snippet footer()}
-    {#if modals.promptGroup?.group}
-      <Button
-        variant="ghost"
-        onclick={() => {
-          editGroupValue = '';
-          confirmPromptGroup();
-        }}
-      >
-        Remover grupo
-      </Button>
-    {/if}
-    <Button variant="ghost" onclick={() => (modals.promptGroup = null)}>Cancelar</Button>
-    <Button variant="primary" onclick={confirmPromptGroup}>Salvar</Button>
+    <Button variant="ghost" onclick={() => (modals.promptFolder = null)}>Cancelar</Button>
+    <Button variant="primary" onclick={createFolder}>Criar pasta</Button>
   {/snippet}
 </Dialog>
 
@@ -509,33 +488,6 @@
 
   .label--spaced {
     margin-top: 12px;
-  }
-
-  .group-chips {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 6px;
-    margin-top: 10px;
-  }
-
-  .group-chip {
-    padding: 4px 9px;
-    border: 1px solid var(--border);
-    border-radius: 999px;
-    background: var(--surface-2);
-    color: var(--muted-foreground);
-    font-size: 11.5px;
-    transition:
-      background-color 120ms ease,
-      border-color 120ms ease,
-      color 120ms ease;
-  }
-
-  .group-chip:hover,
-  .group-chip[data-active='true'] {
-    border-color: color-mix(in srgb, var(--accent) 45%, var(--border));
-    background: var(--accent-soft);
-    color: var(--accent);
   }
 
   .vars-list {

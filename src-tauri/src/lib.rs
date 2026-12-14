@@ -76,8 +76,6 @@ fn read_valid_workspace(path: &Path) -> Option<String> {
     Some(raw)
 }
 
-/// Devolve o workspace salvo (ou `null` na primeira execução).
-///
 /// Se o arquivo principal não for um JSON válido, tenta os backups do mais
 /// recente para o mais antigo e restaura o primeiro que abrir.
 #[tauri::command]
@@ -99,7 +97,6 @@ fn load_workspace(app: tauri::AppHandle) -> Result<Option<String>, String> {
     Err("O workspace salvo está corrompido e não há backup válido.".to_string())
 }
 
-/// Grava de forma atômica: escreve no arquivo temporário e renomeia.
 fn write_atomic(path: &Path, contents: &str) -> Result<(), String> {
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent).map_err(|error| format!("Pasta inválida: {error}"))?;
@@ -185,6 +182,9 @@ struct SyncPrompt {
     id: String,
     name: String,
     content: String,
+    /// Caminho das pastas da lateral, da raiz até a pasta do arquivo.
+    #[serde(default)]
+    folder: Vec<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -247,7 +247,6 @@ fn short_id(id: &str) -> String {
     }
 }
 
-/// Extensões que o editor entende como arquivos de texto.
 const TEXT_EXTENSIONS: [&str; 9] = [
     "md", "markdown", "txt", "csv", "json", "jsonc", "xml", "yaml", "yml",
 ];
@@ -314,6 +313,33 @@ fn unique_file(names: &mut HashSet<String>, name: &str, id: &str) -> String {
     candidate
 }
 
+/// Mesma pasta do projeto recebe o mesmo nome em todo sync; senão o arquivo
+/// mudaria de lugar a cada gravação.
+#[derive(Default)]
+struct FolderNames {
+    taken: HashMap<String, HashSet<String>>,
+    mapped: HashMap<String, String>,
+}
+
+impl FolderNames {
+    fn unique(&mut self, level: &str, raw: &str) -> String {
+        let key = format!("{level}\u{1}{}", raw.trim().to_lowercase());
+        if let Some(existing) = self.mapped.get(&key) {
+            return existing.clone();
+        }
+        let base = safe_name(raw, "pasta");
+        let names = self.taken.entry(level.to_string()).or_default();
+        let mut candidate = base.clone();
+        let mut suffix = 2;
+        while !names.insert(candidate.to_lowercase()) {
+            candidate = format!("{base}-{suffix}");
+            suffix += 1;
+        }
+        self.mapped.insert(key, candidate.clone());
+        candidate
+    }
+}
+
 fn project_dir(root: &Path, project: &SyncProject) -> PathBuf {
     let id = short_id(&project.id);
     let saved = PathBuf::from(project.storage_path.trim());
@@ -348,7 +374,6 @@ fn history_files(dir: &Path) -> Vec<PathBuf> {
         .collect()
 }
 
-/// Guarda uma versão anterior antes de sobrescrever o Markdown.
 /// A mesma versão não é repetida e o intervalo mínimo evita um arquivo por tecla.
 fn snapshot_history(project_dir: &Path, prompt: &SyncPrompt, old: &str) -> Result<(), String> {
     if old.trim().is_empty() || old == prompt.content {
@@ -405,23 +430,48 @@ fn snapshot_history(project_dir: &Path, prompt: &SyncPrompt, old: &str) -> Resul
     Ok(())
 }
 
-fn safe_managed_path(subfolder: &str, file: &str) -> Option<PathBuf> {
-    let path = Path::new(file);
-    if path.components().count() != 1 {
+/// O manifesto guarda `Marketing/Posts/post.md`: cada trecho passa por uma
+/// checagem para barrar `..`, caminhos absolutos e extensões que não são texto.
+fn safe_relative_path(file: &str) -> Option<PathBuf> {
+    let path = Path::new(file.trim());
+    if path.as_os_str().is_empty() || path.is_absolute() {
         return None;
     }
-    let Component::Normal(_) = path.components().next()? else {
-        return None;
-    };
-    if !path
+    let mut out = PathBuf::new();
+    for component in path.components() {
+        match component {
+            Component::Normal(part) => out.push(part),
+            _ => return None,
+        }
+    }
+    let is_text = out
         .extension()
         .and_then(|value| value.to_str())
         .map(is_text_extension)
-        .unwrap_or(false)
-    {
+        .unwrap_or(false);
+    if !is_text {
         return None;
     }
-    Some(Path::new(subfolder).join(path))
+    Some(out)
+}
+
+fn prune_empty_dirs(root: &Path) {
+    let Ok(entries) = fs::read_dir(root) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if !path.is_dir() {
+            continue;
+        }
+        prune_empty_dirs(&path);
+        if fs::read_dir(&path)
+            .map(|mut items| items.next().is_none())
+            .unwrap_or(false)
+        {
+            fs::remove_dir(&path).ok();
+        }
+    }
 }
 
 fn sync_one(root: &Path, project: &SyncProject) -> Result<PathBuf, String> {
@@ -436,12 +486,39 @@ fn sync_one(root: &Path, project: &SyncProject) -> Result<PathBuf, String> {
         .and_then(|raw| serde_json::from_str::<ProjectManifest>(&raw).ok())
         .unwrap_or_default();
     let mut manifest = ProjectManifest::default();
-    let mut prompt_names = HashSet::new();
+    /* Nomes de arquivo são únicos dentro de cada pasta, como no disco. */
+    let mut file_names: HashMap<String, HashSet<String>> = HashMap::new();
+    let mut folder_names = FolderNames::default();
     let mut prompt_index = Vec::new();
 
     for prompt in &project.prompts {
-        let filename = unique_file(&mut prompt_names, &prompt.name, &prompt.id);
-        let target = dir.join("prompts").join(&filename);
+        let mut relative = PathBuf::new();
+        let mut level = String::new();
+        for folder in &prompt.folder {
+            let unique = folder_names.unique(&level, folder);
+            level = if level.is_empty() {
+                unique.to_lowercase()
+            } else {
+                format!("{level}/{}", unique.to_lowercase())
+            };
+            relative.push(unique);
+        }
+
+        let folder_key = relative.to_string_lossy().replace('\\', "/");
+        let filename = unique_file(
+            file_names.entry(folder_key.clone()).or_default(),
+            &prompt.name,
+            &prompt.id,
+        );
+        let file_key = if folder_key.is_empty() {
+            filename.clone()
+        } else {
+            format!("{folder_key}/{filename}")
+        };
+        let folder_dir = dir.join("prompts").join(&relative);
+        fs::create_dir_all(&folder_dir)
+            .map_err(|error| format!("Pasta \"{file_key}\": {error}"))?;
+        let target = folder_dir.join(&filename);
         if target.exists() {
             let old = fs::read_to_string(&target).unwrap_or_default();
             if old != prompt.content {
@@ -451,11 +528,12 @@ fn sync_one(root: &Path, project: &SyncProject) -> Result<PathBuf, String> {
         } else {
             write_atomic(&target, &prompt.content)?;
         }
-        manifest.prompts.push(filename.clone());
+        manifest.prompts.push(file_key.clone());
         prompt_index.push(serde_json::json!({
             "id": prompt.id,
             "name": prompt.name,
-            "file": format!("prompts/{filename}")
+            "folder": prompt.folder,
+            "file": format!("prompts/{file_key}")
         }));
     }
 
@@ -478,18 +556,20 @@ fn sync_one(root: &Path, project: &SyncProject) -> Result<PathBuf, String> {
 
     for file in &previous.prompts {
         if !manifest.prompts.contains(file) {
-            if let Some(relative) = safe_managed_path("prompts", file) {
-                fs::remove_file(dir.join(relative)).ok();
+            if let Some(relative) = safe_relative_path(file) {
+                fs::remove_file(dir.join("prompts").join(relative)).ok();
             }
         }
     }
     for file in &previous.notes {
         if !manifest.notes.contains(file) {
-            if let Some(relative) = safe_managed_path("notas", file) {
-                fs::remove_file(dir.join(relative)).ok();
+            if let Some(relative) = safe_relative_path(file) {
+                fs::remove_file(dir.join("notas").join(relative)).ok();
             }
         }
     }
+    prune_empty_dirs(&dir.join("prompts"));
+    prune_empty_dirs(&dir.join("notas"));
 
     let manifest_json = serde_json::to_string_pretty(&manifest)
         .map_err(|error| format!("Manifesto inválido: {error}"))?;
@@ -519,7 +599,7 @@ fn sync_one(root: &Path, project: &SyncProject) -> Result<PathBuf, String> {
     if !readme.exists() {
         let text = format!(
             "Open Winlin Prompt — projeto {}\n\n\
-             prompts/    versões atuais dos arquivos de texto\n\
+             prompts/    versões atuais dos arquivos de texto, nas mesmas pastas da lateral\n\
              notas/      notas em Markdown\n\
              historico/  versões anteriores, uma pasta por arquivo\n\
              projeto.json  metadados, quadro, tarefas e biblioteca\n\
@@ -702,7 +782,6 @@ fn skills_root(app: tauri::AppHandle) -> Result<String, String> {
     Ok(skills_dir(&app)?.to_string_lossy().to_string())
 }
 
-/// Skills instaladas em `~/.agents/skills`, com o título e a origem de cada uma.
 #[tauri::command]
 fn list_skills(app: tauri::AppHandle) -> Result<Vec<LocalSkill>, String> {
     let dir = skills_dir(&app)?;
@@ -745,7 +824,6 @@ fn list_skills(app: tauri::AppHandle) -> Result<Vec<LocalSkill>, String> {
     Ok(skills)
 }
 
-/// Conteúdo do SKILL.md de uma skill instalada.
 #[tauri::command]
 fn read_skill(app: tauri::AppHandle, name: String) -> Result<String, String> {
     let name = safe_skill_name(&name)?;
@@ -753,7 +831,6 @@ fn read_skill(app: tauri::AppHandle, name: String) -> Result<String, String> {
     fs::read_to_string(&path).map_err(|error| format!("Não foi possível ler a skill: {error}"))
 }
 
-/// Remove uma skill instalada.
 #[tauri::command]
 fn delete_skill(app: tauri::AppHandle, name: String) -> Result<(), String> {
     let name = safe_skill_name(&name)?;
@@ -1076,7 +1153,6 @@ fn run_npx(args: Vec<String>) -> Result<String, String> {
     }
 }
 
-/// Instala globalmente: `npx skills add <ref> -g -y`.
 #[tauri::command]
 async fn install_skill(reference: String) -> Result<String, String> {
     let reference = safe_package_ref(&reference)?;
@@ -1093,7 +1169,6 @@ async fn install_skill(reference: String) -> Result<String, String> {
     .map_err(|error| format!("A instalação não terminou: {error}"))?
 }
 
-/// Mostra o prompt de uma skill sem instalar: `npx skills use <ref>`.
 #[tauri::command]
 async fn preview_skill(reference: String) -> Result<String, String> {
     let reference = safe_package_ref(&reference)?;
@@ -1118,6 +1193,7 @@ mod tests {
                 id: "prompt_11112222-0000-0000-0000-000000000000".to_string(),
                 name: "Guia.md".to_string(),
                 content: content.to_string(),
+                folder: Vec::new(),
             }],
             notes: vec![SyncNote {
                 id: "note_33334444-0000-0000-0000-000000000000".to_string(),
@@ -1129,14 +1205,7 @@ mod tests {
 
     #[test]
     fn sync_writes_project_files_and_keeps_history() {
-        let root = std::env::temp_dir().join(format!(
-            "owp-sync-{}-{}",
-            std::process::id(),
-            SystemTime::now()
-                .duration_since(UNIX_EPOCH)
-                .unwrap_or_default()
-                .as_nanos()
-        ));
+        let root = temp_root("owp-sync");
         let first = project("versão um");
         let dir = sync_one(&root, &first).unwrap();
         assert!(dir.join("prompts").join("Guia.md").is_file());
@@ -1146,24 +1215,11 @@ mod tests {
 
         let target = dir.join("prompts").join("Guia.md");
         let old = fs::read_to_string(&target).unwrap();
-        let file = fs::OpenOptions::new().write(true).open(&target).unwrap();
-        file.set_times(
-            fs::FileTimes::new()
-                .set_modified(SystemTime::now() - Duration::from_secs(120)),
-        )
-        .unwrap();
+        age_file(&target, 120);
 
         let second = project("versão dois");
         sync_one(&root, &second).unwrap();
-        let history = dir
-            .join("historico")
-            .join("Guia-11112222")
-            .read_dir()
-            .unwrap()
-            .flatten()
-            .map(|entry| entry.path())
-            .filter(|path| path.extension().and_then(|value| value.to_str()) == Some("md"))
-            .collect::<Vec<_>>();
+        let history = history_entries(&dir, "Guia-11112222", "md");
         assert_eq!(history.len(), 1);
         assert_eq!(fs::read_to_string(&history[0]).unwrap(), old);
         assert_eq!(fs::read_to_string(&target).unwrap(), "versão dois");
@@ -1172,7 +1228,7 @@ mod tests {
     }
 
     #[test]
-    fn unsafe_traversal_is_reduced_to_a_plain_file_name() {
+    fn unsafe_names_become_safe_file_names() {
         assert_eq!(safe_name("../fora", "projeto"), "fora");
         assert_eq!(safe_name("CON", "projeto"), "arquivo-CON");
         assert_eq!(strip_text_extension("😀"), "😀");
@@ -1192,20 +1248,14 @@ mod tests {
 
     #[test]
     fn sync_keeps_the_text_file_extension() {
-        let root = std::env::temp_dir().join(format!(
-            "owp-ext-{}-{}",
-            std::process::id(),
-            SystemTime::now()
-                .duration_since(UNIX_EPOCH)
-                .unwrap_or_default()
-                .as_nanos()
-        ));
+        let root = temp_root("owp-ext");
         let mut project = project("{\"ok\":true}");
         project.prompts[0].name = "dados.json".to_string();
         project.prompts.push(SyncPrompt {
             id: "prompt_55556666-0000-0000-0000-000000000000".to_string(),
             name: "tabela.csv".to_string(),
             content: "a,b\n1,2\n".to_string(),
+            folder: Vec::new(),
         });
         let dir = sync_one(&root, &project).unwrap();
         assert!(dir.join("prompts").join("dados.json").is_file());
@@ -1213,26 +1263,115 @@ mod tests {
 
         let target = dir.join("prompts").join("dados.json");
         let old = fs::read_to_string(&target).unwrap();
-        let file = fs::OpenOptions::new().write(true).open(&target).unwrap();
-        file.set_times(
-            fs::FileTimes::new()
-                .set_modified(SystemTime::now() - Duration::from_secs(120)),
-        )
-        .unwrap();
+        age_file(&target, 120);
         project.prompts[0].content = "{\"ok\":false}".to_string();
         sync_one(&root, &project).unwrap();
 
-        let history = dir
-            .join("historico")
-            .join("dados-11112222")
-            .read_dir()
-            .unwrap()
-            .flatten()
-            .map(|entry| entry.path())
-            .filter(|path| path.extension().and_then(|value| value.to_str()) == Some("json"))
-            .collect::<Vec<_>>();
+        let history = history_entries(&dir, "dados-11112222", "json");
         assert_eq!(history.len(), 1);
         assert_eq!(fs::read_to_string(&history[0]).unwrap(), old);
+
+        fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn sync_mirrors_sidebar_folders_on_disk() {
+        let root = temp_root("owp-folders");
+        let mut project = project("conteúdo");
+        project.prompts[0].name = "post.md".to_string();
+        project.prompts[0].folder = vec!["Marketing".to_string(), "Posts".to_string()];
+        project.prompts.push(SyncPrompt {
+            id: "prompt_77778888-0000-0000-0000-000000000000".to_string(),
+            name: "briefing.md".to_string(),
+            content: "raiz".to_string(),
+            folder: Vec::new(),
+        });
+        project.prompts.push(SyncPrompt {
+            id: "prompt_99990000-0000-0000-0000-000000000000".to_string(),
+            name: "plano.md".to_string(),
+            content: "irmão".to_string(),
+            folder: vec!["Marketing".to_string()],
+        });
+
+        let dir = sync_one(&root, &project).unwrap();
+        assert!(dir
+            .join("prompts")
+            .join("Marketing")
+            .join("Posts")
+            .join("post.md")
+            .is_file());
+        assert!(dir.join("prompts").join("Marketing").join("plano.md").is_file());
+        assert!(dir.join("prompts").join("briefing.md").is_file());
+
+        /* O manifesto guarda o caminho relativo com barras normais. */
+        let manifest = fs::read_to_string(dir.join("manifest.json")).unwrap();
+        assert!(manifest.contains("\"Marketing/Posts/post.md\""));
+        assert!(manifest.contains("\"Marketing/plano.md\""));
+        let metadata = fs::read_to_string(dir.join("projeto.json")).unwrap();
+        assert!(metadata.contains("prompts/Marketing/Posts/post.md"));
+
+        /* Mover o arquivo para a raiz apaga a pasta que ficou vazia. */
+        project.prompts[0].folder = Vec::new();
+        project.prompts.remove(2);
+        sync_one(&root, &project).unwrap();
+        assert!(dir.join("prompts").join("post.md").is_file());
+        assert!(!dir.join("prompts").join("Marketing").exists());
+
+        fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn sibling_folders_with_the_same_safe_name_do_not_collide() {
+        let root = temp_root("owp-folder-names");
+        let mut project = project("a");
+        project.prompts[0].name = "um.md".to_string();
+        project.prompts[0].folder = vec!["Marketing 1".to_string()];
+        project.prompts.push(SyncPrompt {
+            id: "prompt_aaaa1111-0000-0000-0000-000000000000".to_string(),
+            name: "dois.md".to_string(),
+            content: "b".to_string(),
+            folder: vec!["Marketing-1".to_string()],
+        });
+
+        let dir = sync_one(&root, &project).unwrap();
+        assert!(dir.join("prompts").join("Marketing-1").join("um.md").is_file());
+        assert!(dir
+            .join("prompts")
+            .join("Marketing-1-2")
+            .join("dois.md")
+            .is_file());
+
+        fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn traversal_in_the_manifest_is_ignored() {
+        assert!(safe_relative_path("../fora.md").is_none());
+        assert!(safe_relative_path("/etc/passwd.md").is_none());
+        assert!(safe_relative_path("a/../../fora.md").is_none());
+        assert!(safe_relative_path("Marketing/Posts/imagem.png").is_none());
+        assert_eq!(
+            safe_relative_path("Marketing/Posts/post.md").unwrap(),
+            PathBuf::from("Marketing").join("Posts").join("post.md")
+        );
+    }
+
+    #[test]
+    fn the_same_file_name_can_live_in_two_folders() {
+        let root = temp_root("owp-same-name");
+        let mut project = project("a");
+        project.prompts[0].name = "post.md".to_string();
+        project.prompts[0].folder = vec!["Marketing".to_string()];
+        project.prompts.push(SyncPrompt {
+            id: "prompt_bbbb2222-0000-0000-0000-000000000000".to_string(),
+            name: "post.md".to_string(),
+            content: "outro".to_string(),
+            folder: vec!["Vendas".to_string()],
+        });
+
+        let dir = sync_one(&root, &project).unwrap();
+        assert!(dir.join("prompts").join("Marketing").join("post.md").is_file());
+        assert!(dir.join("prompts").join("Vendas").join("post.md").is_file());
 
         fs::remove_dir_all(&root).unwrap();
     }
@@ -1246,6 +1385,24 @@ mod tests {
                 .unwrap_or_default()
                 .as_nanos()
         ))
+    }
+
+    /// Envelhece a modificação do arquivo, para as regras de intervalo o verem como antigo.
+    fn age_file(path: &Path, seconds: u64) {
+        let file = fs::OpenOptions::new().write(true).open(path).unwrap();
+        file.set_times(
+            fs::FileTimes::new().set_modified(SystemTime::now() - Duration::from_secs(seconds)),
+        )
+        .unwrap();
+    }
+
+    fn history_entries(project: &Path, folder: &str, extension: &str) -> Vec<PathBuf> {
+        fs::read_dir(project.join("historico").join(folder))
+            .unwrap()
+            .flatten()
+            .map(|entry| entry.path())
+            .filter(|path| path.extension().and_then(|value| value.to_str()) == Some(extension))
+            .collect()
     }
 
     #[test]
@@ -1345,7 +1502,10 @@ mod tests {
         assert!(safe_package_ref("skill & del").is_err());
         assert!(safe_package_ref("a; b").is_err());
         assert!(safe_package_ref("").is_err());
+    }
 
+    #[test]
+    fn query_encoding_escapes_reserved_characters() {
         assert_eq!(encode_query("react hooks"), "react+hooks");
         assert_eq!(encode_query("ação"), "a%C3%A7%C3%A3o");
     }
@@ -1464,7 +1624,6 @@ fn open_with_system(app: tauri::AppHandle, path: String) -> Result<(), String> {
         .map_err(|error| format!("Não foi possível abrir no sistema: {error}"))
 }
 
-/// Mostra um arquivo ou pasta no explorador de arquivos.
 #[tauri::command]
 fn reveal_in_explorer(app: tauri::AppHandle, path: String) -> Result<(), String> {
     use tauri_plugin_opener::OpenerExt;
@@ -1735,7 +1894,6 @@ async fn stream_generation(
     Ok(())
 }
 
-/// Pede para a geração em andamento parar no próximo pedaço.
 #[tauri::command]
 fn ai_cancel(id: String) {
     if let Ok(running) = ai_running().lock() {

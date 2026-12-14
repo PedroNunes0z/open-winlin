@@ -271,7 +271,6 @@ class EditorController {
     const selected = current.slice(start, end);
     const marker = char.repeat(size);
 
-    // A própria seleção já traz os marcadores.
     if (
       selected.length > marker.length * 2 &&
       selected.startsWith(marker) &&
@@ -300,7 +299,6 @@ class EditorController {
       return;
     }
 
-    // Cursor (ou trecho) dentro de um par: desliga o formato do trecho inteiro.
     const inside = start === end ? this.#markerEdge(current, start, char, size) : start;
     const span = this.#enclosing(current, inside, start === end ? inside : end, char, size);
     if (span) {
@@ -310,7 +308,6 @@ class EditorController {
       return;
     }
 
-    // Cursor dentro do outro marcador de ênfase: aplica o formato no trecho todo.
     if (char === '*' && start === end) {
       const otherSize = size === 2 ? 1 : 2;
       const other = this.#enclosing(current, inside, start === end ? inside : end, char, otherSize);
@@ -324,7 +321,6 @@ class EditorController {
       }
     }
 
-    // Cursor solto: abre o par e deixa o cursor no meio, pronto para digitar.
     if (start === end) {
       const caret = start + size;
       this.#commit(current.slice(0, start) + marker + marker + current.slice(end), caret, caret);

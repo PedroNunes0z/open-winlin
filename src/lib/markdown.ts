@@ -338,7 +338,6 @@ function decorateTaskLists(html: string, taskLines: number[]): string {
       text.appendChild(node);
       node = next;
     }
-    // O texto fica junto da caixa; listas aninhadas vão para a linha de baixo.
     if (text.childNodes.length > 0) host.insertBefore(body, node);
   }
 

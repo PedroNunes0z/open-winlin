@@ -354,13 +354,65 @@
    * a altura de uma depende apenas do texto dela e da largura disponível. O
    * cache evita recriar o espelho inteiro a cada tecla em arquivos longos.
    */
+  /** Propriedades que fazem o espelho medir o texto como o textarea. */
+  const MIRROR_PROPS = [
+    'fontFamily',
+    'fontSize',
+    'fontWeight',
+    'fontStyle',
+    'fontVariant',
+    'fontStretch',
+    'fontKerning',
+    'letterSpacing',
+    'lineHeight',
+    'textIndent',
+    'textRendering',
+    'textTransform',
+    'wordSpacing',
+    'tabSize',
+    'direction',
+    'paddingTop',
+    'paddingRight',
+    'paddingBottom',
+    'paddingLeft',
+    'borderTopWidth',
+    'borderRightWidth',
+    'borderBottomWidth',
+    'borderLeftWidth',
+  ] as const;
+
+  /**
+   * Cópia invisível do textarea, para medir texto com a mesma tipografia.
+   * Devolve a moldura já presa ao host; quem chama é dono de removê-la.
+   */
+  function makeMirror(el: HTMLTextAreaElement, left: number, width: number): HTMLElement | null {
+    const host = el.parentElement;
+    if (!host) return null;
+    const style = getComputedStyle(el);
+    const mirror = document.createElement('div');
+    for (const prop of MIRROR_PROPS) mirror.style[prop] = style[prop];
+    mirror.style.position = 'absolute';
+    mirror.style.top = '0';
+    mirror.style.left = `${left}px`;
+    mirror.style.width = `${width}px`;
+    mirror.style.boxSizing = 'border-box';
+    mirror.style.margin = '0';
+    mirror.style.whiteSpace = 'pre-wrap';
+    mirror.style.overflowWrap = 'break-word';
+    mirror.style.wordBreak = 'normal';
+    mirror.style.visibility = 'hidden';
+    mirror.style.pointerEvents = 'none';
+    host.appendChild(mirror);
+    return mirror;
+  }
+
   function measureLines() {
     const el = element;
     if (!el) return;
+    const width = el.clientWidth;
+    if (width <= 0) return;
+    if (editorWidth !== width) editorWidth = width;
     const style = getComputedStyle(el);
-    const padLeft = Number.parseFloat(style.paddingLeft) || 0;
-    const padRight = Number.parseFloat(style.paddingRight) || 0;
-    const width = Math.max(40, el.clientWidth - padLeft - padRight);
 
     const lines = text.split('\n');
     const cache = measureCache;
@@ -380,38 +432,8 @@
     if (Number.isFinite(parsedLineHeight) && parsedLineHeight > 0) lineHeightPx = parsedLineHeight;
 
     if (pending.length) {
-      const mirror = document.createElement('div');
-      for (const prop of [
-        'fontFamily',
-        'fontSize',
-        'fontWeight',
-        'fontStyle',
-        'fontVariant',
-        'fontStretch',
-        'fontKerning',
-        'letterSpacing',
-        'lineHeight',
-        'textIndent',
-        'textRendering',
-        'textTransform',
-        'wordSpacing',
-        'tabSize',
-        'direction',
-      ] as const) {
-        mirror.style[prop] = style[prop];
-      }
-      mirror.style.position = 'absolute';
-      mirror.style.top = '0';
-      mirror.style.left = `${el.offsetLeft}px`;
-      mirror.style.width = `${width}px`;
-      mirror.style.boxSizing = 'content-box';
-      mirror.style.margin = '0';
-      mirror.style.padding = '0';
-      mirror.style.whiteSpace = 'break-spaces';
-      mirror.style.overflowWrap = 'break-word';
-      mirror.style.wordBreak = 'normal';
-      mirror.style.visibility = 'hidden';
-      mirror.style.pointerEvents = 'none';
+      const mirror = makeMirror(el, el.offsetLeft, width);
+      if (!mirror) return;
 
       for (const index of pending) {
         const row = document.createElement('div');
@@ -419,9 +441,6 @@
         mirror.appendChild(row);
       }
 
-      const host = el.parentElement;
-      if (!host) return;
-      host.appendChild(mirror);
       const measured = Array.from(mirror.children).map((row) => row.getBoundingClientRect().height);
       mirror.remove();
 
@@ -779,48 +798,16 @@
     }
   }
 
-  const MIRROR_PROPS = [
-    'fontFamily',
-    'fontSize',
-    'fontWeight',
-    'fontStyle',
-    'letterSpacing',
-    'lineHeight',
-    'paddingTop',
-    'paddingRight',
-    'paddingBottom',
-    'paddingLeft',
-    'textIndent',
-    'textTransform',
-    'borderTopWidth',
-    'borderRightWidth',
-    'borderBottomWidth',
-    'borderLeftWidth',
-  ] as const;
-
   /** Posição do cursor em pixels, relativa à moldura do editor. */
   function caretPoint(el: HTMLTextAreaElement, index: number): { x: number; y: number } {
     const host = el.parentElement;
     if (!host) return { x: 20, y: 0 };
-    const style = getComputedStyle(el);
-    const mirror = document.createElement('div');
-    for (const prop of MIRROR_PROPS) mirror.style[prop] = style[prop];
-    mirror.style.position = 'absolute';
-    mirror.style.top = '0';
-    mirror.style.left = '0';
-    mirror.style.boxSizing = 'border-box';
-    /* clientWidth exclui bordas e inclui o padding: é exatamente a largura útil. */
-    mirror.style.width = `${el.clientWidth}px`;
-    mirror.style.whiteSpace = 'break-spaces';
-    mirror.style.overflowWrap = 'break-word';
-    mirror.style.wordBreak = 'normal';
-    mirror.style.visibility = 'hidden';
-    mirror.style.pointerEvents = 'none';
+    const mirror = makeMirror(el, 0, el.clientWidth);
+    if (!mirror) return { x: 20, y: 0 };
     mirror.textContent = el.value.slice(0, index);
     const marker = document.createElement('span');
     marker.textContent = '\u200b';
     mirror.appendChild(marker);
-    host.appendChild(mirror);
     const hostRect = host.getBoundingClientRect();
     const rect = marker.getBoundingClientRect();
     mirror.remove();
@@ -846,24 +833,12 @@
   function textPoint(el: HTMLTextAreaElement, index: number): { x: number; y: number } {
     const host = el.parentElement;
     if (!host) return { x: 0, y: 0 };
-    const style = getComputedStyle(el);
-    const mirror = document.createElement('div');
-    for (const prop of MIRROR_PROPS) mirror.style[prop] = style[prop];
-    mirror.style.position = 'absolute';
-    mirror.style.top = '0';
-    mirror.style.left = '0';
-    mirror.style.boxSizing = 'border-box';
-    mirror.style.width = `${el.clientWidth}px`;
-    mirror.style.whiteSpace = 'break-spaces';
-    mirror.style.overflowWrap = 'break-word';
-    mirror.style.wordBreak = 'normal';
-    mirror.style.visibility = 'hidden';
-    mirror.style.pointerEvents = 'none';
+    const mirror = makeMirror(el, 0, el.clientWidth);
+    if (!mirror) return { x: 0, y: 0 };
     mirror.textContent = el.value.slice(0, Math.min(index, el.value.length));
     const marker = document.createElement('span');
     marker.textContent = '\u200b';
     mirror.appendChild(marker);
-    host.appendChild(mirror);
     const hostRect = host.getBoundingClientRect();
     const elRect = el.getBoundingClientRect();
     const mirrorRect = mirror.getBoundingClientRect();
@@ -1573,7 +1548,7 @@
       <div class="empty-mark"><FileText size={22} strokeWidth={1.4} /></div>
       <h2>Nenhum arquivo aberto</h2>
       <p>Escolha um arquivo na lateral ou crie um novo para começar a escrever.</p>
-      <Button variant="primary" onclick={() => (modals.createPrompt = true)}>Criar arquivo</Button>
+      <Button variant="primary" onclick={() => (modals.openCreatePrompt())}>Criar arquivo</Button>
     </div>
   {/if}
 </section>
@@ -1796,8 +1771,8 @@
     color: var(--foreground);
     font-family: var(--font-mono);
     font-size: 13px;
-    line-height: 1.72;
-    white-space: break-spaces;
+    line-height: 22px;
+    white-space: pre-wrap;
     overflow-wrap: break-word;
     tab-size: 2;
     caret-color: var(--accent);
@@ -1843,8 +1818,8 @@
     padding: 22px 26px 40px;
     font-family: var(--font-mono);
     font-size: 13px;
-    line-height: 1.72;
-    white-space: break-spaces;
+    line-height: 22px;
+    white-space: pre-wrap;
     overflow-wrap: break-word;
     tab-size: 2;
     color: transparent;

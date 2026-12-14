@@ -92,15 +92,68 @@ export function normalizeWorkspace(raw: unknown): Workspace {
   };
 
   for (const project of input.projects) {
-    const prompts = (Array.isArray(project.prompts) ? project.prompts : []).map((prompt: any) => ({
-      id: asString(prompt.id) || uid('doc'),
-      name: asString(prompt.name, 'Sem título.md'),
-      content: asString(prompt.content),
-      favorite: Boolean(prompt.favorite),
-      group: asString(prompt.group).trim(),
-      createdAt: asString(prompt.createdAt, nowIso()),
-      updatedAt: asString(prompt.updatedAt, nowIso()),
-    }));
+    const rawPrompts = Array.isArray(project.prompts) ? project.prompts : [];
+
+    /* Pastas da lateral. Backups antigos só tinham `prompt.group`; esses
+       grupos viram pastas (inclusive `A/B` como subpasta) mais abaixo. */
+    const promptFolders: { id: string; name: string; parentId: string | null }[] = [];
+    const folderIds = new Set<string>();
+    const folderKeyByName = new Map<string, string>();
+    const folderKeyOf = (parentId: string | null, name: string) =>
+      `${parentId ?? ''}\u0000${name.trim().toLowerCase()}`;
+    const addFolder = (parentId: string | null, name: string): string => {
+      const clean = name.trim();
+      if (!clean) return parentId ?? '';
+      const key = folderKeyOf(parentId, clean);
+      const existing = folderKeyByName.get(key);
+      if (existing) return existing;
+      const id = uid('folder');
+      promptFolders.push({ id, name: clean, parentId });
+      folderIds.add(id);
+      folderKeyByName.set(key, id);
+      return id;
+    };
+
+    if (Array.isArray(project.promptFolders)) {
+      const entries = project.promptFolders
+        .map((entry: any) => ({
+          id: asString(entry?.id) || uid('folder'),
+          name: asString(entry?.name).trim(),
+          parentId: asString(entry?.parentId) || null,
+        }))
+        .filter((entry: { name: string }) => Boolean(entry.name));
+      const knownIds = new Set(entries.map((entry: { id: string }) => entry.id));
+      for (const entry of entries) {
+        if (folderIds.has(entry.id)) continue;
+        promptFolders.push({
+          ...entry,
+          parentId: entry.parentId && knownIds.has(entry.parentId) ? entry.parentId : null,
+        });
+        folderIds.add(entry.id);
+      }
+    }
+
+    const prompts = rawPrompts.map((prompt: any) => {
+      let folderId = asString(prompt.folderId) || null;
+      if (folderId && !folderIds.has(folderId)) folderId = null;
+      const legacyGroup = asString(prompt.group).trim();
+      if (!folderId && legacyGroup) {
+        let parentId: string | null = null;
+        for (const part of legacyGroup.split(/[\\/]+/)) {
+          if (!part.trim()) continue;
+          parentId = addFolder(parentId, part);
+        }
+        folderId = parentId;
+      }
+      return {
+        id: asString(prompt.id) || uid('doc'),
+        name: asString(prompt.name, 'Sem título.md'),
+        content: asString(prompt.content),
+        folderId,
+        createdAt: asString(prompt.createdAt, nowIso()),
+        updatedAt: asString(prompt.updatedAt, nowIso()),
+      };
+    });
 
     const columns =
       Array.isArray(project.board?.columns) && project.board.columns.length > 0
@@ -159,6 +212,7 @@ export function normalizeWorkspace(raw: unknown): Workspace {
       folders,
       folder: folders[0]?.path ?? '',
       storagePath: asString(project.storagePath),
+      promptFolders,
       files: flattenFolderFiles(folders),
       prompts,
       attachments: (Array.isArray(project.attachments) ? project.attachments : []).map(

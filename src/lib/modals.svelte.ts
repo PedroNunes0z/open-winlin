@@ -10,7 +10,7 @@ interface ConfirmState {
 }
 
 interface RenameState {
-  kind: 'prompt' | 'project';
+  kind: 'prompt' | 'project' | 'folder';
   id: string;
   value: string;
 }
@@ -41,10 +41,9 @@ interface MentionPreviewState {
   name: string;
 }
 
-interface PromptGroupState {
-  id: string;
-  name: string;
-  group: string;
+interface PromptFolderState {
+  /** Pasta onde a nova pasta nasce; `null` cria na raiz do projeto. */
+  parentId: string | null;
 }
 
 class Modals {
@@ -59,9 +58,17 @@ class Modals {
   attachment = $state<AttachmentPreviewState | null>(null);
   variables = $state<VariablesState | null>(null);
   mentionPreview = $state<MentionPreviewState | null>(null);
-  promptGroup = $state<PromptGroupState | null>(null);
+  promptFolder = $state<PromptFolderState | null>(null);
+  /** Pasta sugerida ao criar um arquivo pelo menu da lateral. */
+  createPromptFolderId = $state<string | null>(null);
 
   /** Pede uma senha e devolve o que foi digitado (ou `null` se cancelar). */
+  /** Abre o diálogo de novo arquivo já apontando para uma pasta (ou a raiz). */
+  openCreatePrompt(folderId: string | null = null): void {
+    this.createPromptFolderId = folderId;
+    this.createPrompt = true;
+  }
+
   askPassword(options: { title: string; description: string; confirmLabel: string }): Promise<string | null> {
     return new Promise((resolve) => {
       this.password = { ...options, resolve };
@@ -83,6 +90,15 @@ class Modals {
       title: 'Excluir arquivo?',
       message: `"${name}" será removido deste projeto. Não dá para desfazer.`,
       confirmLabel: 'Excluir arquivo',
+      action,
+    });
+  }
+
+  askDeleteFolder(name: string, action: () => void): void {
+    this.ask({
+      title: 'Excluir pasta?',
+      message: `A pasta "${name}" e as subpastas saem da lateral. Os arquivos dentro dela são mantidos e vão para a pasta de cima.`,
+      confirmLabel: 'Excluir pasta',
       action,
     });
   }

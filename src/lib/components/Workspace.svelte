@@ -319,7 +319,7 @@
         class="new-tab"
         title="Novo arquivo (Ctrl+N)"
         aria-label="Novo arquivo"
-        onclick={() => (modals.createPrompt = true)}
+        onclick={() => (modals.openCreatePrompt())}
       >
         <Plus size={14} strokeWidth={1.9} />
       </button>
@@ -515,7 +515,7 @@
         <p>Comece um arquivo novo ou retome um dos arquivos recentes deste projeto.</p>
 
         <div class="empty-actions">
-          <button type="button" class="shortcut" data-tone="primary" onclick={() => (modals.createPrompt = true)}>
+          <button type="button" class="shortcut" data-tone="primary" onclick={() => (modals.openCreatePrompt())}>
             <span class="shortcut-mark"><Plus size={15} strokeWidth={2.1} /></span>
             <span class="shortcut-text">
               <span class="shortcut-title">Novo arquivo</span>

@@ -99,8 +99,6 @@ const EXTENSION_LOOKUP: Record<string, FileKind> = {
   yml: 'yaml',
 };
 
-export const SUPPORTED_EXTENSIONS = Object.keys(EXTENSION_LOOKUP);
-
 export function fileKindInfo(kind: FileKind): FileKindInfo {
   return KIND_LOOKUP.get(kind) ?? FILE_KINDS[0];
 }
@@ -155,11 +153,7 @@ export function ensureFileName(name: string, kind: FileKind): string {
   return `${base}.${info.extension}`;
 }
 
-/** Tipo que o diálogo deve usar quando o nome já traz uma extensão conhecida. */
-export function kindFromName(name: string, fallback: FileKind): FileKind {
-  return hasSupportedExtension(name) ? fileKind(name) : fallback;
-}
-
+/** Conteúdo de exemplo para um arquivo recém-criado. */
 export function starterFor(kind: FileKind): string {
   return fileKindInfo(kind).starter;
 }

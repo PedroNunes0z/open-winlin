@@ -1,4 +1,4 @@
-import type { Note, Project, Workspace } from './types';
+import type { Note, Project, PromptFolder, Workspace } from './types';
 import { nowIso, uid } from './utils';
 
 export const BOARD_COLUMNS = () => [
@@ -61,10 +61,12 @@ Leia o arquivo @contexto.txt e responda às perguntas abaixo.
 `;
 
 function seedProject(): Project {
+  const folderPrompts: PromptFolder = { id: uid('folder'), name: 'Modelos', parentId: null };
   const promptGuide = {
     id: uid('doc'),
     name: 'Guia de markdown.md',
     content: GUIDE,
+    folderId: null as string | null,
     createdAt: nowIso(),
     updatedAt: nowIso(),
   };
@@ -72,6 +74,7 @@ function seedProject(): Project {
     id: uid('doc'),
     name: 'Análise de contexto.md',
     content: REFERENCE,
+    folderId: folderPrompts.id as string | null,
     createdAt: nowIso(),
     updatedAt: nowIso(),
   };
@@ -91,6 +94,7 @@ function seedProject(): Project {
     folders: [],
     folder: '',
     storagePath: '',
+    promptFolders: [folderPrompts],
     files: [],
     prompts: [promptGuide, promptReference],
     attachments: [

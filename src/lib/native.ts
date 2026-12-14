@@ -70,6 +70,8 @@ export interface ProjectSyncPrompt {
   name: string;
   content: string;
   updatedAt: string;
+  /** Nomes das pastas da lateral, da raiz até a pasta do arquivo. */
+  folder: string[];
 }
 
 export interface ProjectSyncNote {
