@@ -4,7 +4,6 @@
     AlertTriangle,
     CheckCircle2,
     FileText,
-    Sparkles,
   } from '@lucide/svelte';
   import { ai } from '$lib/ai-state.svelte';
   import { editor } from '$lib/editor.svelte';
@@ -28,10 +27,11 @@
   import { store } from '$lib/workspace.svelte';
   import { uid } from '$lib/utils';
   import { wordbook, type WordEntry } from '$lib/wordbook.svelte';
+  import EditorAiOverlay from './EditorAiOverlay.svelte';
   import EditorFindBar from './EditorFindBar.svelte';
+  import EditorMentionMenu from './EditorMentionMenu.svelte';
   import FileKindIcon from './FileKindIcon.svelte';
   import Button from './ui/Button.svelte';
-  import Dialog from './ui/Dialog.svelte';
 
   let element = $state<HTMLTextAreaElement | null>(null);
   let text = $state('');
@@ -1321,117 +1321,42 @@
           }, 150)}
       ></textarea>
 
-      {#if mention && mentions.length}
-        <div
-          bind:this={mentionListEl}
-          class="mention"
-          role="listbox"
-          aria-label="Referências"
-          data-above={mentionPos.above}
-          style:left="{mentionPos.x}px"
-          style:top="{mentionPos.y}px"
-        >
-          <p class="mention-label">Referenciar</p>
-          {#each mentions as item, index (item.insert)}
-            <button
-              type="button"
-              class="mention-row"
-              class:selected={index === activeMentionIndex}
-              role="option"
-              aria-selected={index === activeMentionIndex}
-              data-selected={index === activeMentionIndex}
-              onmouseenter={() => (mentionIndex = index)}
-              onclick={() => insertMention(item.insert)}
-            >
-              <span class="mention-kind">{item.kind === 'attachment' ? 'anexo' : 'arquivo'}</span>
-              <span class="mention-name">{item.name}</span>
-            </button>
-          {/each}
-          <p class="word-suggest-hint"><kbd>↑</kbd><kbd>↓</kbd> navegar · <kbd>Enter</kbd> inserir</p>
-        </div>
-      {/if}
+      <EditorMentionMenu
+        showMentions={Boolean(mention)}
+        {mentions}
+        {mentionPos}
+        {activeMentionIndex}
+        bind:mentionIndex
+        bind:mentionListEl
+        oninsertMention={insertMention}
+        {wordCandidates}
+        {wordPos}
+        {activeWordIndex}
+        bind:wordIndex
+        bind:wordListEl
+        onacceptWord={acceptWord}
+      />
 
-      {#if wordCandidates.length}
-        <div
-          bind:this={wordListEl}
-          class="mention word-suggest"
-          role="listbox"
-          aria-label="Palavras frequentes"
-          data-above={wordPos.above}
-          style:left="{wordPos.x}px"
-          style:top="{wordPos.y}px"
-        >
-          <p class="mention-label">Palavras frequentes</p>
-          {#each wordCandidates as entry, index (entry.word)}
-            <button
-              type="button"
-              class="mention-row word-suggest-row"
-              class:selected={index === activeWordIndex}
-              role="option"
-              aria-selected={index === activeWordIndex}
-              data-selected={index === activeWordIndex}
-              onmouseenter={() => (wordIndex = index)}
-              onmousedown={(event) => event.preventDefault()}
-              onclick={() => acceptWord(entry)}
-            >
-              <span class="mention-name">{entry.word}</span>
-              <span class="word-count">{entry.count}×</span>
-            </button>
-          {/each}
-          <p class="word-suggest-hint"><kbd>↑</kbd><kbd>↓</kbd> navegar · <kbd>Tab</kbd> completar · <kbd>Esc</kbd> fechar</p>
-        </div>
-      {/if}
-
-      {#if suggestion}
-        <div class="suggestion">
-          <div class="suggestion-head">
-            <Sparkles size={12} strokeWidth={1.8} />
-            <span>Continuação sugerida</span>
-            <span class="suggestion-hint"><kbd>Tab</kbd> aceitar · <kbd>Esc</kbd> ignorar</span>
-          </div>
-          <p class="suggestion-text">{suggestion.text}</p>
-          <div class="suggestion-actions">
-            <Button size="sm" variant="soft" onclick={acceptSuggestion}>Aceitar</Button>
-            <Button size="sm" variant="ghost" onclick={() => (suggestion = null)}>Ignorar</Button>
-            {#if suggesting}
-              <Button size="sm" variant="ghost" onclick={cancelSuggestion}>Cancelar</Button>
-            {/if}
-          </div>
-        </div>
-      {:else if suggesting}
-        <div class="suggestion suggestion--loading">
-          <span class="spin"><Sparkles size={12} strokeWidth={1.8} /></span>
-          <span>A IA local está lendo o contexto…</span>
-        </div>
-      {/if}
-
-      {#if textTools && ai.available && selection.text.trim() && !suggestion && !resultOpen && !findOpen}
-        <div
-          bind:this={selectionToolsEl}
-          class="selection-tools"
-          role="toolbar"
-          aria-label="Revisar seleção com a IA local"
-          data-above={selectionAnchor?.above ?? false}
-          style={selectionToolsStyle}
-        >
-          <button type="button" onclick={() => runSelectionAction('reduce')} disabled={selectionBusy}>Reduzir</button>
-          <button type="button" onclick={() => runSelectionAction('expand')} disabled={selectionBusy}>Aumentar</button>
-          <button type="button" onclick={() => runSelectionAction('grammar')} disabled={selectionBusy}>
-            Gramática
-          </button>
-          {#each store.data.ai.customActions as custom (custom.id)}
-            <button
-              type="button"
-              title={custom.instruction}
-              onclick={() => runSelectionAction(custom)}
-              disabled={selectionBusy}
-            >
-              {custom.label}
-            </button>
-          {/each}
-          {#if selectionBusy}<span class="selection-spinner">…</span>{/if}
-        </div>
-      {/if}
+      <EditorAiOverlay
+        {suggestion}
+        {suggesting}
+        onacceptSuggestion={acceptSuggestion}
+        ondismissSuggestion={() => (suggestion = null)}
+        oncancelSuggestion={cancelSuggestion}
+        showSelectionTools={Boolean(
+          textTools && ai.available && selection.text.trim() && !suggestion && !resultOpen && !findOpen,
+        )}
+        selectionAbove={selectionAnchor?.above ?? false}
+        {selectionToolsStyle}
+        {selectionBusy}
+        customActions={store.data.ai.customActions}
+        bind:selectionToolsEl
+        onrunAction={runSelectionAction}
+        bind:resultOpen
+        {resultTitle}
+        bind:resultText
+        onapplyResult={applyResult}
+      />
     </div>
   {:else}
     <div class="empty">
@@ -1442,14 +1367,6 @@
     </div>
   {/if}
 </section>
-
-<Dialog bind:open={resultOpen} title={resultTitle} description="Revise o resultado antes de aplicar na seleção.">
-  <textarea class="field field-area result" rows="9" bind:value={resultText}></textarea>
-  <div class="dialog-actions">
-    <Button variant="ghost" onclick={() => (resultOpen = false)}>Descartar</Button>
-    <Button variant="primary" onclick={applyResult}>Substituir seleção</Button>
-  </div>
-</Dialog>
 
 <style>
   .pane {
@@ -1847,191 +1764,6 @@
     background: var(--surface);
   }
 
-  /* A lista abre acima do cursor, ancorada na posição medida do caret. */
-  .mention {
-    position: absolute;
-    width: min(300px, calc(100% - 16px));
-    max-height: 240px;
-    overflow-y: auto;
-    padding: 5px;
-    background: var(--surface);
-    border: 1px solid var(--border);
-    border-radius: 8px;
-    box-shadow: var(--shadow-panel);
-    z-index: 5;
-  }
-
-  .mention[data-above='true'] {
-    transform: translateY(calc(-100% - 10px));
-  }
-
-  .mention[data-above='false'] {
-    transform: translateY(10px);
-  }
-
-  .mention-label {
-    margin: 3px 7px 5px;
-    font-family: var(--font-mono);
-    font-size: 9.5px;
-    letter-spacing: 0.07em;
-    text-transform: uppercase;
-    color: var(--muted-foreground);
-  }
-
-  .mention-row {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    width: 100%;
-    padding: 5px 7px;
-    border-radius: 5px;
-    text-align: left;
-  }
-
-  .mention-row:hover,
-  .mention-row.selected {
-    background: var(--accent-soft);
-  }
-
-  .mention-row.selected {
-    box-shadow: inset 2px 0 0 var(--accent);
-  }
-
-  .mention-kind {
-    font-family: var(--font-mono);
-    font-size: 9px;
-    color: var(--muted-foreground);
-    border: 1px solid var(--border);
-    border-radius: 3px;
-    padding: 1px 4px;
-    flex: none;
-  }
-
-  .mention-name {
-    font-size: 12px;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-
-  .word-suggest {
-    width: min(260px, calc(100% - 16px));
-  }
-
-  .word-suggest-row {
-    justify-content: space-between;
-  }
-
-  .word-count {
-    flex: none;
-    font-family: var(--font-mono);
-    font-size: 9.5px;
-    color: var(--muted-foreground);
-  }
-
-  .word-suggest-hint {
-    margin: 5px 7px 2px;
-    font-size: 9.5px;
-    color: var(--muted-foreground);
-  }
-
-  .suggestion {
-    position: absolute;
-    left: 20px;
-    right: 20px;
-    bottom: 56px;
-    padding: 10px 12px;
-    border: 1px solid var(--border-strong);
-    border-left: 3px solid var(--marker);
-    border-radius: 8px;
-    background: var(--surface-2);
-    box-shadow: 0 10px 24px -16px rgb(20 24 20 / 0.5);
-    z-index: 4;
-  }
-
-  .suggestion--loading {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    font-size: 11.5px;
-    color: var(--muted-foreground);
-  }
-
-  .suggestion-head {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    font-size: 10.5px;
-    color: var(--muted-foreground);
-  }
-
-  .suggestion-hint {
-    margin-left: auto;
-    font-size: 10px;
-  }
-
-  .suggestion-text {
-    margin: 7px 0 9px;
-    font-family: var(--font-mono);
-    font-size: 12px;
-    line-height: 1.6;
-    color: var(--foreground);
-    max-height: 120px;
-    overflow-y: auto;
-    white-space: pre-wrap;
-  }
-
-  .suggestion-actions {
-    display: flex;
-    gap: 6px;
-  }
-
-  /*
-   * A barra flutua ancorada no fim da seleção (posição medida em
-   * `measureSelectionAnchor`), não mais centralizada no rodapé do editor.
-   */
-  .selection-tools {
-    position: absolute;
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 2px;
-    max-width: min(520px, calc(100% - 16px));
-    padding: 3px 4px;
-    background: var(--surface);
-    border: 1px solid var(--border-strong);
-    border-radius: 8px;
-    box-shadow: 0 12px 30px -18px rgb(20 24 20 / 0.55);
-    z-index: 6;
-    animation: selection-tools-in 110ms ease-out;
-  }
-
-  .selection-tools[data-above='true'] {
-    transform: translateY(-100%);
-  }
-
-  .selection-tools button {
-    padding: 4px 8px;
-    border-radius: 4px;
-    font-size: 11.5px;
-    color: var(--foreground);
-  }
-
-  .selection-tools button:hover {
-    background: var(--accent-soft);
-    color: var(--accent);
-  }
-
-  .selection-tools button:disabled {
-    opacity: 0.45;
-  }
-
-  .selection-spinner {
-    font-size: 11px;
-    color: var(--muted-foreground);
-    padding-left: 4px;
-  }
-
   .empty {
     flex: 1;
     display: flex;
@@ -2066,43 +1798,5 @@
     color: var(--muted-foreground);
     font-size: 12.5px;
     max-width: 34ch;
-  }
-
-  .result {
-    font-family: var(--font-mono);
-    font-size: 12.5px;
-    line-height: 1.6;
-  }
-
-  .dialog-actions {
-    display: flex;
-    justify-content: flex-end;
-    gap: 8px;
-    margin-top: 14px;
-  }
-
-  .spin {
-    display: grid;
-    place-items: center;
-    animation: pulse 1s ease-in-out infinite;
-  }
-
-  @keyframes pulse {
-    50% {
-      opacity: 0.35;
-    }
-  }
-
-  @keyframes selection-tools-in {
-    from {
-      opacity: 0;
-    }
-  }
-
-  @media (prefers-reduced-motion: reduce) {
-    .selection-tools,
-    .spin {
-      animation: none;
-    }
   }
 </style>

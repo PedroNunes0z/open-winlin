@@ -14,6 +14,7 @@
   import { updates } from '$lib/updates.svelte';
   import CommandPalette from '$lib/components/CommandPalette.svelte';
   import Dialogs from '$lib/components/Dialogs.svelte';
+  import HistoryDialog from '$lib/components/HistoryDialog.svelte';
   import ExportDialog from '$lib/components/ExportDialog.svelte';
   import LibraryDialog from '$lib/components/LibraryDialog.svelte';
   import PasswordDialog from '$lib/components/PasswordDialog.svelte';
@@ -157,6 +158,7 @@
 <SettingsPanel />
 <CommandPalette />
 <Dialogs />
+<HistoryDialog />
 <ExportDialog />
 <LibraryDialog />
 <ProjectSearch />

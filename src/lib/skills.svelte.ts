@@ -1,4 +1,3 @@
-import JSZip from 'jszip';
 import * as native from './native';
 import type { LocalSkill, NodeStatus, RemoteSkill } from './types';
 import { base64ToArrayBuffer } from './utils';
@@ -196,6 +195,7 @@ class SkillsStore {
     this.error = '';
     try {
       const raw = await native.readFileBase64(path);
+      const { default: JSZip } = await import('jszip');
       const zip = await JSZip.loadAsync(base64ToArrayBuffer(raw));
       const entries = Object.values(zip.files).filter((entry) => !entry.dir);
       if (!entries.length) throw new Error('O .zip está vazio.');

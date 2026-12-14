@@ -1,14 +1,13 @@
-**Lixeira por projeto, busca e substituição com Regex, divisão de tela e suíte de testes**
+**Histórico de versões com diff, modelos de prompt, filtro na barra lateral e carregamento sob demanda**
 
 ### Novidades
 
-- **Lixeira por projeto**: ao excluir um arquivo, ele agora vai para a seção **Lixeira** na barra lateral (salva no workspace e nos backups), com restauração em um clique, exclusão definitiva individual ou esvaziamento completo.
-- **Buscar e substituir com Regex (`.*`)**: tanto a busca no arquivo (`Ctrl+F` / `Ctrl+H`) quanto a busca no projeto agora suportam expressões regulares com grupos de captura (`$1`, `$&`), validação inline de erro e substituição literal segura quando o modo regex está desativado.
-- **Divisão de tela (dois arquivos lado a lado)**: novo botão na barra de ferramentas e opção **Abrir ao lado** no menu de contexto das abas, com seletor de arquivo, edição sincronizada, alternância de prévia em Markdown e troca rápida com o arquivo principal.
+- **Histórico de versões e comparação visual (Diff)**: salve snapshots nomeados por arquivo (até 30 versões), compare diferenças linha a linha com o texto atual e restaure em um clique com backup automático (`Antes de restaurar`).
+- **Modelos de prompt (Templates)**: salve qualquer arquivo como modelo pelo menu de contexto e reutilize-o entre projetos diretamente no modal **Novo arquivo**.
+- **Filtro e ordenação na barra lateral**: novo campo de filtro rápido por nome/extensão e alternância entre ordem alfabética (A–Z) e mais recentes no cabeçalho de **Arquivos**, além de **Abrir ao lado** no menu de contexto de arquivo.
 
 ### Melhorias e Manutenção
 
-- Removido o botão **Restaurar exemplo** e sua lógica do rodapé da barra lateral.
-- Impedida a movimentação de uma pasta por arrastar e soltar para um destino que já contenha outra pasta com o mesmo nome.
-- Adicionada suíte de testes automatizados com Vitest (`npm test`) cobrindo árvore de pastas, normalização, lixeira, criptografia, formatos, edição inteligente e busca/substituição.
-- Extraídos os subcomponentes `EditorFindBar`, `SidebarReferenceFolders`, `SidebarTrash` e `SplitPromptPane`.
+- **Carregamento sob demanda**: `jszip` e os visualizadores pesados de anexos (PDF, DOCX, XLSX, EPUB e ZIP) agora são carregados em chunks separados apenas quando necessários.
+- **Mais cobertura de testes**: novos testes unitários cobrindo o motor de diff linha a linha, tokenização de Markdown, helpers de Markdown e exportação.
+- **Editor mais modular**: extraídos os componentes `EditorMentionMenu` (menções `@` e palavras frequentes) e `EditorAiOverlay` (sugestões, barra de seleção e resultado de IA) do `EditorPane`.

@@ -1,7 +1,11 @@
 <script lang="ts">
   import {
+    ArrowDownAZ,
+    BookmarkPlus,
     ChevronDown,
     ChevronRight,
+    Clock3,
+    Columns2,
     Copy,
     Download,
     ExternalLink,
@@ -11,10 +15,12 @@
     FolderOpen,
     FolderPlus,
     Globe,
+    History,
     KeyRound,
     LayoutGrid,
     Pencil,
     Plus,
+    Search,
     Sparkles,
     StickyNote,
     Terminal,
@@ -42,13 +48,31 @@
   let libraryMenuOpen = $state(false);
   let dragDepth = $state(0);
   let collapsedFolders = $state<Record<string, boolean>>({});
+  let fileFilter = $state('');
+  let filterOpen = $state(false);
+  let sortMode = $state<'name' | 'recent'>('name');
 
   const project = $derived(store.project);
 
   /* ---------------- árvore de arquivos ---------------- */
 
-  /** Linhas visíveis na ordem do VS Code: pastas primeiro, depois os arquivos. */
+  /** Linhas visíveis na ordem do VS Code (A-Z) ou filtradas/ordenadas por recentes. */
   const rows = $derived.by<PromptOutlineRow[]>(() => {
+    const query = fileFilter.trim().toLowerCase();
+    if (query || sortMode === 'recent') {
+      const list = project.prompts.filter((prompt) => {
+        if (!query) return true;
+        const path = store.promptFolderPath(prompt.folderId).toLowerCase();
+        return prompt.name.toLowerCase().includes(query) || path.includes(query);
+      });
+      const sorted = [...list].sort((a, b) =>
+        sortMode === 'recent'
+          ? b.updatedAt.localeCompare(a.updatedAt)
+          : a.name.localeCompare(b.name, 'pt-BR'),
+      );
+      return sorted.map((prompt) => ({ type: 'file', prompt, depth: 0 }));
+    }
+
     const out: PromptOutlineRow[] = [];
     let hiddenBelow: number | null = null;
     for (const row of store.promptOutline) {
@@ -201,8 +225,11 @@
     if (prompt) {
       return [
         { id: 'open', label: 'Abrir', icon: FileText },
-        { id: 'rename', label: 'Renomear…', icon: Pencil },
+        { id: 'open-split', label: 'Abrir ao lado', icon: Columns2 },
+        { id: 'rename', label: 'Renomear…', icon: Pencil, separated: true },
         { id: 'duplicate', label: 'Duplicar', icon: Copy },
+        { id: 'history', label: 'Histórico de versões…', icon: History },
+        { id: 'template', label: 'Salvar como modelo', icon: BookmarkPlus },
         { id: 'move', label: 'Mover para…', icon: Folder, separated: true },
         { id: 'delete', label: 'Excluir…', icon: Trash2, danger: true, separated: true },
       ];
@@ -272,8 +299,11 @@
     menu = null;
     if (target.type === 'file' && prompt) {
       if (id === 'open') store.openPrompt(prompt.id);
+      else if (id === 'open-split') store.openSplit(prompt.id);
       else if (id === 'rename') startRename(target);
       else if (id === 'duplicate') store.duplicatePrompt(prompt.id);
+      else if (id === 'history') modals.openHistory(prompt.id);
+      else if (id === 'template') store.saveAsTemplate(prompt.id);
       else if (id === 'delete') modals.askDeletePrompt(prompt.name, () => store.deletePrompt(prompt.id));
       return;
     }
@@ -514,6 +544,34 @@
         <button
           type="button"
           class="icon-btn"
+          class:icon-btn--active={filterOpen || Boolean(fileFilter)}
+          title="Filtrar arquivos"
+          aria-label="Filtrar arquivos"
+          aria-pressed={filterOpen || Boolean(fileFilter)}
+          onclick={() => {
+            filterOpen = !filterOpen;
+            if (!filterOpen) fileFilter = '';
+          }}
+        >
+          <Search size={12} strokeWidth={1.9} />
+        </button>
+        <button
+          type="button"
+          class="icon-btn"
+          class:icon-btn--active={sortMode === 'recent'}
+          title={sortMode === 'name' ? 'Ordenando A–Z (clique para recentes)' : 'Ordenando por recentes (clique para A–Z)'}
+          aria-label="Alternar ordenação dos arquivos"
+          onclick={() => (sortMode = sortMode === 'name' ? 'recent' : 'name')}
+        >
+          {#if sortMode === 'recent'}
+            <Clock3 size={12} strokeWidth={1.9} />
+          {:else}
+            <ArrowDownAZ size={13} strokeWidth={1.8} />
+          {/if}
+        </button>
+        <button
+          type="button"
+          class="icon-btn"
           title="Nova pasta"
           aria-label="Nova pasta"
           onclick={() => void createFolder(null)}
@@ -530,10 +588,23 @@
           <Plus size={13} strokeWidth={2} />
         </button>
       </div>
+      {#if filterOpen || fileFilter}
+        <div class="tree-filter">
+          <input
+            class="tree-filter-input"
+            type="search"
+            placeholder="Filtrar por nome ou .ext…"
+            aria-label="Filtrar arquivos do projeto"
+            bind:value={fileFilter}
+          />
+        </div>
+      {/if}
       {#if isEmptyTree}
         <p class="empty-hint">
           Nenhum arquivo ainda. Crie um arquivo ou uma pasta para organizar o projeto.
         </p>
+      {:else if rows.length === 0 && fileFilter.trim()}
+        <p class="empty-hint">Nenhum arquivo encontrado para "{fileFilter.trim()}".</p>
       {/if}
 
       {#snippet folderGlyphs(open: boolean)}
@@ -1363,5 +1434,30 @@
     height: 100%;
     background: var(--accent);
     border-radius: 2px;
+  }
+
+  .icon-btn--active {
+    background: var(--accent-soft);
+    color: var(--accent);
+  }
+
+  .tree-filter {
+    padding: 2px 6px 6px;
+  }
+
+  .tree-filter-input {
+    width: 100%;
+    height: 26px;
+    padding: 0 8px;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    background: var(--surface);
+    color: var(--foreground);
+    font-size: 11.5px;
+  }
+
+  .tree-filter-input:focus {
+    outline: none;
+    border-color: var(--accent);
   }
 </style>

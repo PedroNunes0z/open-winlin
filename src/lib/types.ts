@@ -1,9 +1,24 @@
+export interface PromptSnapshot {
+  id: string;
+  label: string;
+  content: string;
+  savedAt: string;
+}
+
+export interface PromptTemplate {
+  id: string;
+  name: string;
+  content: string;
+  createdAt: string;
+}
+
 export interface Prompt {
   id: string;
   name: string;
   content: string;
   /** Pasta que contém o arquivo; `null` deixa o arquivo na raiz do projeto. */
   folderId: string | null;
+  snapshots?: PromptSnapshot[];
   createdAt: string;
   updatedAt: string;
 }
@@ -151,6 +166,7 @@ export interface Workspace {
   openTabs: string[];
   pinnedTabs: string[];
   projects: Project[];
+  templates: PromptTemplate[];
   backup: { lastAt: string; fileName: string };
 }
 

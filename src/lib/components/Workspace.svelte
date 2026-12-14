@@ -468,6 +468,17 @@
     </div>
 
     <div class="group group--right">
+      <button
+        type="button"
+        class="tool-btn"
+        title="Histórico de versões e diferenças"
+        onclick={() => {
+          if (store.prompt) modals.openHistory(store.prompt.id);
+        }}
+      >
+        <History size={14} strokeWidth={1.7} />
+        <span class="tool-label">Histórico</span>
+      </button>
       <button type="button" class="tool-btn" title="Copiar conteúdo (Ctrl+Shift+C)" onclick={copyContent}>
         <Copy size={14} strokeWidth={1.7} />
         <span class="tool-label">Copiar</span>

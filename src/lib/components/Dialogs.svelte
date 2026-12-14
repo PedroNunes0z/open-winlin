@@ -233,6 +233,36 @@
         <option value={folder.id}>{folder.label}</option>
       {/each}
     </select>
+
+    {#if store.data.templates.length > 0}
+      <span class="label label--spaced">Ou usar um modelo salvo</span>
+      <ul class="template-list" aria-label="Modelos salvos">
+        {#each store.data.templates as tpl (tpl.id)}
+          <li class="template-row">
+            <button
+              type="button"
+              class="template-main"
+              onclick={() => {
+                store.createPromptFromTemplate(tpl.id, promptFolderId || null, promptName);
+                modals.createPrompt = false;
+              }}
+            >
+              <FileKindIcon kind={fileKind(tpl.name)} size={14} />
+              <span class="template-name">{tpl.name}</span>
+            </button>
+            <button
+              type="button"
+              class="template-del"
+              title={`Remover modelo ${tpl.name}`}
+              aria-label={`Remover modelo ${tpl.name}`}
+              onclick={() => store.deleteTemplate(tpl.id)}
+            >
+              ×
+            </button>
+          </li>
+        {/each}
+      </ul>
+    {/if}
   {/snippet}
   {#snippet footer()}
     <Button variant="ghost" onclick={() => (modals.createPrompt = false)}>Cancelar</Button>
@@ -418,6 +448,62 @@
   .kind-option[data-active='true'] .kind-ext {
     color: inherit;
     opacity: 0.8;
+  }
+
+  .template-list {
+    list-style: none;
+    margin: 4px 0 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    max-height: 150px;
+    overflow-y: auto;
+  }
+
+  .template-row {
+    display: flex;
+    align-items: center;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    background: var(--surface);
+  }
+
+  .template-row:hover {
+    border-color: var(--border-strong);
+    background: var(--surface-2);
+  }
+
+  .template-main {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    padding: 6px 8px;
+    text-align: left;
+    font-size: 12px;
+    color: var(--foreground);
+  }
+
+  .template-name {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .template-del {
+    flex: none;
+    width: 26px;
+    height: 26px;
+    display: grid;
+    place-items: center;
+    color: var(--muted-foreground);
+    font-size: 15px;
+  }
+
+  .template-del:hover {
+    color: var(--destructive);
   }
 
   .kind-hint {

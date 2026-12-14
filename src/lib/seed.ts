@@ -184,6 +184,7 @@ export function createSeedWorkspace(): Workspace {
     openTabs: project.prompts.map((p) => p.id),
     pinnedTabs: [],
     projects: [project],
+    templates: [],
     backup: { lastAt: '', fileName: '' },
   };
 }

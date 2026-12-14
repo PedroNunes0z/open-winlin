@@ -1058,6 +1058,111 @@ class WorkspaceStore {
     else this.openSplit();
   }
 
+  /* ---------------- histórico de versões (snapshots) ---------------- */
+
+  savePromptSnapshot(promptId?: string, label = ''): boolean {
+    const id = promptId ?? this.data.activePromptId;
+    const prompt = this.project.prompts.find((item) => item.id === id);
+    if (!prompt) return false;
+    const list = prompt.snapshots ?? [];
+    if (list[0] && list[0].content === prompt.content) {
+      this.notify('Esta versão já está salva no histórico.');
+      return false;
+    }
+    const cleanLabel = label.trim();
+    prompt.snapshots = [
+      {
+        id: uid('snap'),
+        label: cleanLabel || `Versão ${list.length + 1}`,
+        content: prompt.content,
+        savedAt: nowIso(),
+      },
+      ...list,
+    ].slice(0, 30);
+    this.save();
+    this.notify('Versão salva no histórico.');
+    return true;
+  }
+
+  restorePromptSnapshot(promptId: string, snapshotId: string): string | null {
+    const prompt = this.project.prompts.find((item) => item.id === promptId);
+    if (!prompt) return null;
+    const list = prompt.snapshots ?? [];
+    const target = list.find((snap) => snap.id === snapshotId);
+    if (!target) return null;
+    if (prompt.content !== target.content && (!list[0] || list[0].content !== prompt.content)) {
+      prompt.snapshots = [
+        {
+          id: uid('snap'),
+          label: 'Antes de restaurar',
+          content: prompt.content,
+          savedAt: nowIso(),
+        },
+        ...list,
+      ].slice(0, 30);
+    }
+    prompt.content = target.content;
+    prompt.updatedAt = nowIso();
+    this.save();
+    this.notify(`Versão "${target.label}" restaurada.`);
+    return target.content;
+  }
+
+  deletePromptSnapshot(promptId: string, snapshotId: string): void {
+    const prompt = this.project.prompts.find((item) => item.id === promptId);
+    if (!prompt || !prompt.snapshots) return;
+    prompt.snapshots = prompt.snapshots.filter((snap) => snap.id !== snapshotId);
+    this.save();
+  }
+
+  /* ---------------- modelos (templates) ---------------- */
+
+  saveAsTemplate(promptId: string, customName?: string): void {
+    const prompt = this.project.prompts.find((item) => item.id === promptId);
+    if (!prompt) return;
+    const name = (customName?.trim() || prompt.name).trim();
+    if (!name) return;
+    this.data.templates = [
+      {
+        id: uid('tpl'),
+        name,
+        content: prompt.content,
+        createdAt: nowIso(),
+      },
+      ...this.data.templates,
+    ].slice(0, 50);
+    this.save();
+    this.notify(`Modelo "${name}" salvo.`);
+  }
+
+  createPromptFromTemplate(templateId: string, folderId: string | null = null, customName?: string): void {
+    const template = this.data.templates.find((item) => item.id === templateId);
+    if (!template) return;
+    const rawName = customName?.trim() || template.name;
+    const kind = fileKind(rawName);
+    const prompt: Prompt = {
+      id: uid('doc'),
+      name: ensureFileName(rawName, kind),
+      content: template.content,
+      folderId: this.#folderOrRoot(folderId),
+      snapshots: [],
+      createdAt: nowIso(),
+      updatedAt: nowIso(),
+    };
+    this.project.prompts.push(prompt);
+    this.openPrompt(prompt.id);
+    this.save();
+    this.notify(`Criado a partir do modelo "${template.name}".`);
+  }
+
+  deleteTemplate(id: string): void {
+    const target = this.data.templates.find((item) => item.id === id);
+    if (!target) return;
+    this.data.templates = this.data.templates.filter((item) => item.id !== id);
+    this.save();
+    this.notify(`Modelo "${target.name}" removido.`);
+  }
+
   /* ---------------- anexos ---------------- */
 
   /**

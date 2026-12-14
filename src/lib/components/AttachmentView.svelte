@@ -4,11 +4,6 @@
   import { store } from '$lib/workspace.svelte';
   import { base64ToArrayBuffer, attachmentDataUrl, formatBytes, mimeFromName } from '$lib/utils';
   import Button from './ui/Button.svelte';
-  import DocxPreview from './preview/DocxPreview.svelte';
-  import EpubPreview from './preview/EpubPreview.svelte';
-  import PdfPreview from './preview/PdfPreview.svelte';
-  import XlsxPreview from './preview/XlsxPreview.svelte';
-  import ZipPreview from './preview/ZipPreview.svelte';
 
   const attachment = $derived(store.activeAttachment);
 
@@ -207,13 +202,29 @@
         <div class="drop-overlay" aria-hidden="true">Solte para anexar ao projeto</div>
       {/if}
       {#if office === 'docx' && attachment.binary}
-        <DocxPreview data={attachment.data} name={attachment.name} />
+        {#await import('./preview/DocxPreview.svelte')}
+          <p class="loading-preview">Carregando documento…</p>
+        {:then { default: DocxPreview }}
+          <DocxPreview data={attachment.data} name={attachment.name} />
+        {/await}
       {:else if office === 'xlsx' && attachment.binary}
-        <XlsxPreview data={attachment.data} name={attachment.name} />
+        {#await import('./preview/XlsxPreview.svelte')}
+          <p class="loading-preview">Carregando planilha…</p>
+        {:then { default: XlsxPreview }}
+          <XlsxPreview data={attachment.data} name={attachment.name} />
+        {/await}
       {:else if office === 'epub' && attachment.binary}
-        <EpubPreview data={attachment.data} name={attachment.name} />
+        {#await import('./preview/EpubPreview.svelte')}
+          <p class="loading-preview">Carregando livro…</p>
+        {:then { default: EpubPreview }}
+          <EpubPreview data={attachment.data} name={attachment.name} />
+        {/await}
       {:else if office === 'zip' && attachment.binary}
-        <ZipPreview data={attachment.data} name={attachment.name} />
+        {#await import('./preview/ZipPreview.svelte')}
+          <p class="loading-preview">Carregando arquivo compactado…</p>
+        {:then { default: ZipPreview }}
+          <ZipPreview data={attachment.data} name={attachment.name} />
+        {/await}
       {:else if mime.startsWith('image/') && objectUrl}
         <img class="preview-image" src={objectUrl} alt={attachment.name} />
       {:else if attachment.binary && mime.startsWith('video/') && objectUrl}
@@ -226,7 +237,11 @@
           <audio src={objectUrl} controls></audio>
         </div>
       {:else if attachment.binary && mime === 'application/pdf'}
-        <PdfPreview data={attachment.data} name={attachment.name} />
+        {#await import('./preview/PdfPreview.svelte')}
+          <p class="loading-preview">Carregando PDF…</p>
+        {:then { default: PdfPreview }}
+          <PdfPreview data={attachment.data} name={attachment.name} />
+        {/await}
       {:else if attachment.binary}
         <div class="pdf-card">
           <p>{fallbackMessage}</p>
@@ -247,6 +262,12 @@
 </div>
 
 <style>
+  .loading-preview {
+    margin: auto;
+    font-size: 12.5px;
+    color: var(--muted-foreground);
+  }
+
   .view {
     display: flex;
     flex-direction: column;

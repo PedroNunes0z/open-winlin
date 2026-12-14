@@ -45,6 +45,15 @@ class Modals {
   createPrompt = $state(false);
   exportPrompt = $state(false);
   projectSearch = $state(false);
+  historyPromptId = $state<string | null>(null);
+
+  openHistory(promptId: string): void {
+    this.historyPromptId = promptId;
+  }
+
+  closeHistory(): void {
+    this.historyPromptId = null;
+  }
   rename = $state<RenameState | null>(null);
   confirm = $state<ConfirmState | null>(null);
   password = $state<PasswordState | null>(null);

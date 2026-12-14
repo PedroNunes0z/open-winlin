@@ -85,6 +85,14 @@ export function normalizeWorkspace(raw: unknown): Workspace {
       ? input.pinnedTabs.filter((id: unknown) => typeof id === 'string')
       : [],
     projects: [],
+    templates: (Array.isArray(input.templates) ? input.templates : [])
+      .filter((item: any) => item && typeof item === 'object' && asString(item.name).trim())
+      .map((item: any) => ({
+        id: asString(item.id) || uid('tpl'),
+        name: asString(item.name).trim(),
+        content: asString(item.content),
+        createdAt: asString(item.createdAt, nowIso()),
+      })),
     backup: {
       lastAt: asString(input.drive?.lastBackupAt) || asString(input.backup?.lastAt),
       fileName: asString(input.drive?.fileName) || asString(input.backup?.fileName),
@@ -150,6 +158,15 @@ export function normalizeWorkspace(raw: unknown): Workspace {
         name: asString(prompt.name, 'Sem título.md'),
         content: asString(prompt.content),
         folderId,
+        snapshots: (Array.isArray(prompt.snapshots) ? prompt.snapshots : [])
+          .filter((snap: any) => snap && typeof snap === 'object')
+          .map((snap: any) => ({
+            id: asString(snap.id) || uid('snap'),
+            label: asString(snap.label),
+            content: asString(snap.content),
+            savedAt: asString(snap.savedAt, nowIso()),
+          }))
+          .slice(0, 30),
         createdAt: asString(prompt.createdAt, nowIso()),
         updatedAt: asString(prompt.updatedAt, nowIso()),
       };
