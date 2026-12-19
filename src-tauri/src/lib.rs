@@ -15,6 +15,16 @@ fn data_dir(app: &tauri::AppHandle) -> Result<PathBuf, String> {
         .path()
         .app_data_dir()
         .map_err(|error| format!("Pasta de dados indisponível: {error}"))?;
+    if !dir.exists() {
+        if let Some(parent) = dir.parent() {
+            let previous = parent.join("com.pedronunes.openwinlinprompt");
+            if previous.is_dir() {
+                fs::rename(&previous, &dir).map_err(|error| {
+                    format!("Não foi possível migrar a pasta de dados antiga: {error}")
+                })?;
+            }
+        }
+    }
     fs::create_dir_all(&dir).map_err(|error| format!("Não foi possível criar a pasta de dados: {error}"))?;
     Ok(dir)
 }
@@ -598,7 +608,7 @@ fn sync_one(root: &Path, project: &SyncProject) -> Result<PathBuf, String> {
     let readme = dir.join("LEIA-ME.txt");
     if !readme.exists() {
         let text = format!(
-            "Open Winlin Prompt — projeto {}\n\n\
+            "Open Winlin — projeto {}\n\n\
              prompts/    versões atuais dos arquivos de texto, nas mesmas pastas da lateral\n\
              notas/      notas em Markdown\n\
              historico/  versões anteriores, uma pasta por arquivo\n\
@@ -1948,5 +1958,5 @@ pub fn run() {
             ai_cancel
         ])
         .run(tauri::generate_context!())
-        .expect("erro ao iniciar o Open Winlin Prompt");
+        .expect("erro ao iniciar o Open Winlin");
 }

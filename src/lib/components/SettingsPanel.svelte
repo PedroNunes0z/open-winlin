@@ -433,7 +433,7 @@
           <header class="block-head">
             <h3>Sobre</h3>
             <p class="section-desc">
-              Open Winlin Prompt — interface Svelte 5 com núcleo em Rust (Tauri v2), para Windows e
+              Open Winlin — interface Svelte 5 com núcleo em Rust (Tauri v2), para Windows e
               Linux.
             </p>
           </header>
@@ -447,13 +447,13 @@
             </div>
           </div>
           <div class="links links--spaced">
-            <button type="button" class="link" onclick={() => openExternal('https://pedronunes0z.github.io/open-winlin-prompt/')}>
+            <button type="button" class="link" onclick={() => openExternal('https://pedronunes0z.github.io/open-winlin/')}>
               <ExternalLink size={12} strokeWidth={1.7} /> Site do projeto
             </button>
-            <button type="button" class="link" onclick={() => openExternal('https://pedronunes0z.github.io/open-winlin-prompt/privacidade.html')}>
+            <button type="button" class="link" onclick={() => openExternal('https://pedronunes0z.github.io/open-winlin/privacidade.html')}>
               Privacidade
             </button>
-            <button type="button" class="link" onclick={() => openExternal('https://pedronunes0z.github.io/open-winlin-prompt/termos.html')}>
+            <button type="button" class="link" onclick={() => openExternal('https://pedronunes0z.github.io/open-winlin/termos.html')}>
               Termos
             </button>
           </div>

@@ -81,7 +81,7 @@ jobs:
             echo
             echo 'O app é local, gratuito e open source. A IA é opcional e roda no Ollama em `127.0.0.1:11434`.'
             echo
-            echo 'Site e documentação: https://pedronunes0z.github.io/open-winlin-prompt/'
+            echo 'Site e documentação: https://pedronunes0z.github.io/open-winlin/'
             echo 'RELEASE_BODY_EOF'
           } >> "$GITHUB_OUTPUT"
 
@@ -93,7 +93,7 @@ jobs:
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         with:
           tagName: ${{ env.RELEASE_TAG }}
-          releaseName: 'Open Winlin Prompt ${{ env.RELEASE_TAG }}'
+          releaseName: 'Open Winlin ${{ env.RELEASE_TAG }}'
           releaseBody: ${{ steps.notes.outputs.body }}
           releaseDraft: false
           prerelease: false
@@ -103,7 +103,7 @@ jobs:
       - name: Guardar artefatos
         uses: actions/upload-artifact@v4
         with:
-          name: open-winlin-prompt-${{ matrix.platform }}
+          name: open-winlin-${{ matrix.platform }}
           if-no-files-found: warn
           path: |
             src-tauri/target/release/bundle/**

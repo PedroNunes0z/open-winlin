@@ -3,18 +3,18 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Política de Privacidade — Open Winlin Prompt</title>
-  <meta name="description" content="Como o Open Winlin Prompt trata seus dados: workspace local, backup em arquivo, IA opcional no Ollama e um site sem rastreamento." />
+  <title>Política de Privacidade — Open Winlin</title>
+  <meta name="description" content="Como o Open Winlin trata seus dados: workspace local, backup em arquivo, IA opcional no Ollama e um site sem rastreamento." />
   <meta name="author" content="Pedro Nunes" />
   <meta name="theme-color" content="#153d2d" />
   <meta name="color-scheme" content="light" />
   <meta property="og:type" content="article" />
   <meta property="og:locale" content="pt_BR" />
-  <meta property="og:title" content="Política de Privacidade — Open Winlin Prompt" />
+  <meta property="og:title" content="Política de Privacidade — Open Winlin" />
   <meta property="og:description" content="Workspace local, backup em arquivo e IA opcional no Ollama. Veja o que fica no seu computador e o que passa pela rede." />
-  <meta property="og:url" content="https://pedronunes0z.github.io/open-winlin-prompt/privacidade.html" />
+  <meta property="og:url" content="https://pedronunes0z.github.io/open-winlin/privacidade.html" />
   <link rel="icon" href="./assets/mark.svg" type="image/svg+xml" />
-  <link rel="canonical" href="https://pedronunes0z.github.io/open-winlin-prompt/privacidade.html" />
+  <link rel="canonical" href="https://pedronunes0z.github.io/open-winlin/privacidade.html" />
   <link rel="stylesheet" href="./design.css?v=20261207" />
   <link rel="stylesheet" href="./legal.css?v=20261207" />
 </head>
@@ -23,13 +23,13 @@
 
 <header class="legal-head">
   <div class="legal-head__in shell-wide">
-    <a class="brand" href="./index.html" aria-label="Open Winlin Prompt, página inicial">
+    <a class="brand" href="./index.html" aria-label="Open Winlin, página inicial">
       <svg class="brand__mark" viewBox="0 0 28 28" aria-hidden="true">
         <rect x="1" y="1" width="26" height="26" rx="7" fill="#1f6449" />
         <path d="M7 9.5h9M7 14h11M7 18.5h6" fill="none" stroke="#f7f6ec" stroke-width="1.9" stroke-linecap="round" opacity="0.92" />
         <rect x="16" y="17" width="4.6" height="3.4" rx="1" fill="#efe07a" />
       </svg>
-      <span class="brand__word">Open Winlin <em>Prompt</em></span>
+      <span class="brand__word">Open Winlin</span>
     </a>
     <nav class="legal-nav" aria-label="Navegação">
       <a href="./index.html">Site</a>
@@ -37,7 +37,7 @@
       <a href="./index.html#instalar">Baixar</a>
       <a href="./privacidade.html" aria-current="page">Privacidade</a>
       <a href="./termos.html">Termos</a>
-      <a href="https://github.com/PedroNunes0z/open-winlin-prompt">GitHub</a>
+      <a href="https://github.com/PedroNunes0z/open-winlin">GitHub</a>
     </nav>
   </div>
 </header>
@@ -77,7 +77,7 @@
       <article class="legal-doc">
         <section id="resumo">
           <h2>Resumo</h2>
-          <p>O Open Winlin Prompt é um app local. Seus arquivos de texto, anexos, biblioteca, quadro e notas ficam no seu computador. Não existe conta nem servidor do projeto.</p>
+          <p>O Open Winlin é um app local. Seus arquivos de texto, anexos, biblioteca, quadro e notas ficam no seu computador. Não existe conta nem servidor do projeto.</p>
           <p>No desktop, o app conversa com o Ollama em <code>127.0.0.1:11434</code>, na sua própria máquina, e consulta a página oficial de releases no GitHub ao abrir para verificar se há atualização. Nenhum texto do workspace é enviado nessa consulta; o GitHub vê apenas dados técnicos da requisição, como o endereço IP. O site é estático e não tem analytics.</p>
           <div class="legal-callout">
             <p><strong>Em uma frase:</strong> nada do que você escreve passa por um servidor do desenvolvedor.</p>
@@ -86,8 +86,8 @@
 
         <section id="responsavel">
           <h2>Quem mantém o projeto</h2>
-          <p>O Open Winlin Prompt é mantido por Pedro Nunes como um projeto pessoal de código aberto. Não há empresa, cadastro ou suporte com prazo de resposta.</p>
-          <p>Assuntos de privacidade podem ser abertos no <a href="https://github.com/PedroNunes0z/open-winlin-prompt/issues">repositório no GitHub</a>. Como os dados ficam com você, não existe um banco de dados do projeto para consultar, corrigir ou apagar. Não publique chaves de API nem conteúdo sensível em uma issue.</p>
+          <p>O Open Winlin é mantido por Pedro Nunes como um projeto pessoal de código aberto. Não há empresa, cadastro ou suporte com prazo de resposta.</p>
+          <p>Assuntos de privacidade podem ser abertos no <a href="https://github.com/PedroNunes0z/open-winlin/issues">repositório no GitHub</a>. Como os dados ficam com você, não existe um banco de dados do projeto para consultar, corrigir ou apagar. Não publique chaves de API nem conteúdo sensível em uma issue.</p>
         </section>
 
         <section id="dados">
@@ -98,9 +98,9 @@
           <p>As palavras mais usadas nos textos ficam em <code>word-frequency.json</code>, também na pasta de dados, e alimentam as sugestões enquanto você digita. Esse arquivo é local e não entra no backup JSON.</p>
           <h3>Onde o arquivo fica</h3>
           <dl class="legal-records">
-            <div><dt>Windows</dt><dd><code>%APPDATA%\<wbr>com.pedronunes.openwinlinprompt\<wbr>workspace.json</code>, <code>word-frequency.json</code> e <code>projects\</code></dd></div>
-            <div><dt>Linux</dt><dd><code>~/.local/share/<wbr>com.pedronunes.openwinlinprompt/<wbr>workspace.json</code>, <code>word-frequency.json</code> e <code>projects/</code></dd></div>
-            <div><dt>Interface web</dt><dd><code>localStorage</code>, chaves <code>open-winlin-prompt.workspace.v2</code> e <code>open-winlin-prompt.words.v1</code></dd></div>
+            <div><dt>Windows</dt><dd><code>%APPDATA%\<wbr>com.pedronunes.openwinlin\<wbr>workspace.json</code>, <code>word-frequency.json</code> e <code>projects\</code></dd></div>
+            <div><dt>Linux</dt><dd><code>~/.local/share/<wbr>com.pedronunes.openwinlin/<wbr>workspace.json</code>, <code>word-frequency.json</code> e <code>projects/</code></dd></div>
+            <div><dt>Interface web</dt><dd><code>localStorage</code>, chaves <code>open-winlin.workspace.v2</code> e <code>open-winlin.words.v1</code></dd></div>
           </dl>
           <p>No desktop, a pasta de dados é criada na primeira execução. A gravação do workspace é feita em um arquivo temporário e renomeada, para reduzir o risco de um JSON pela metade. O app também guarda o caminho da pasta vinculada ao projeto, os nomes dos arquivos dessa pasta e o caminho da pasta gerenciada.</p>
           <div class="legal-callout">
@@ -110,7 +110,7 @@
 
         <section id="backup">
           <h2>Backup</h2>
-          <p>O backup é uma exportação manual do workspace para um arquivo <code>open-winlin-prompt-backup.json</code>. Você escolhe onde salvar. O app não envia o arquivo para a nuvem nem para o desenvolvedor.</p>
+          <p>O backup é uma exportação manual do workspace para um arquivo <code>open-winlin-backup.json</code>. Você escolhe onde salvar. O app não envia o arquivo para a nuvem nem para o desenvolvedor.</p>
           <p>O arquivo inclui os mesmos dados do workspace, inclusive anexos e chaves de API. A importação substitui o workspace atual, então vale exportar um backup antes de restaurar outro.</p>
         </section>
 
@@ -163,7 +163,7 @@
 
         <section id="contato">
           <h2>Contato</h2>
-          <p>Dúvidas, correções e relatos de problema podem ser enviados pelo <a href="https://github.com/PedroNunes0z/open-winlin-prompt/issues">GitHub Issues</a>. Para assuntos que envolvam chaves ou dados sensíveis, descreva o caso sem colar o conteúdo.</p>
+          <p>Dúvidas, correções e relatos de problema podem ser enviados pelo <a href="https://github.com/PedroNunes0z/open-winlin/issues">GitHub Issues</a>. Para assuntos que envolvam chaves ou dados sensíveis, descreva o caso sem colar o conteúdo.</p>
           <div class="legal-back">
             <a href="./index.html">Voltar ao site</a>
             <a href="./termos.html">Ler os termos de uso</a>
@@ -177,19 +177,19 @@
 <footer class="foot">
   <div class="shell-wide">
     <div class="foot__top">
-      <a class="brand" href="./index.html" aria-label="Open Winlin Prompt, página inicial">
+      <a class="brand" href="./index.html" aria-label="Open Winlin, página inicial">
         <svg class="brand__mark" viewBox="0 0 28 28" aria-hidden="true">
           <rect x="1" y="1" width="26" height="26" rx="7" fill="#1f6449" />
           <path d="M7 9.5h9M7 14h11M7 18.5h6" fill="none" stroke="#f7f6ec" stroke-width="1.9" stroke-linecap="round" opacity="0.92" />
           <rect x="16" y="17" width="4.6" height="3.4" rx="1" fill="#efe07a" />
         </svg>
-        <span class="brand__word">Open Winlin <em>Prompt</em></span>
+        <span class="brand__word">Open Winlin</span>
       </a>
       <nav class="foot__links" aria-label="Links do projeto">
         <a href="./index.html">Site</a>
-        <a href="https://github.com/PedroNunes0z/open-winlin-prompt">GitHub</a>
-        <a href="https://github.com/PedroNunes0z/open-winlin-prompt/blob/main/README.md">README</a>
-        <a href="https://github.com/PedroNunes0z/open-winlin-prompt/blob/main/LICENSE">Licença</a>
+        <a href="https://github.com/PedroNunes0z/open-winlin">GitHub</a>
+        <a href="https://github.com/PedroNunes0z/open-winlin/blob/main/README.md">README</a>
+        <a href="https://github.com/PedroNunes0z/open-winlin/blob/main/LICENSE">Licença</a>
         <a href="./privacidade.html">Privacidade</a>
         <a href="./termos.html">Termos</a>
       </nav>

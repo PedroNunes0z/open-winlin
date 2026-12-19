@@ -43,7 +43,7 @@
       />
       <rect x="16" y="17" width="4.6" height="3.4" rx="1" fill="var(--marker)" />
     </svg>
-    <span class="wordmark">Open Winlin <em>Prompt</em></span>
+    <span class="wordmark">Open Winlin</span>
   </div>
 
   <div class="center">
@@ -209,11 +209,6 @@
     letter-spacing: -0.015em;
     color: var(--foreground);
     white-space: nowrap;
-  }
-
-  .wordmark em {
-    font-style: italic;
-    color: var(--muted-foreground);
   }
 
   .center {

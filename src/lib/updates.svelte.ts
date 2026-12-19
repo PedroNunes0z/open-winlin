@@ -1,7 +1,7 @@
 import type { Update } from '@tauri-apps/plugin-updater';
 import { isTauri, openExternal } from './native';
 
-const RELEASES_URL = 'https://github.com/PedroNunes0z/open-winlin-prompt/releases/latest';
+const RELEASES_URL = 'https://github.com/PedroNunes0z/open-winlin/releases/latest';
 
 class UpdatesState {
   checking = $state(false);

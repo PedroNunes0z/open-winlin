@@ -4,7 +4,7 @@ import { saveTextAs } from './native';
 import { secrets } from './secrets.svelte';
 import { store } from './workspace.svelte';
 
-const BACKUP_NAME = 'open-winlin-prompt-backup.json';
+const BACKUP_NAME = 'open-winlin-backup.json';
 
 /**
  * Salva o backup do workspace.

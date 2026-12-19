@@ -1,13 +1,13 @@
 [package]
-name = "open-winlin-prompt"
-version = "2.11.0"
+name = "open-winlin"
+version = "2.12.0"
 description = "Estúdio local de prompts em Markdown"
 authors = ["Pedro Nunes"]
 edition = "2021"
 rust-version = "1.77.2"
 
 [lib]
-name = "open_winlin_prompt_lib"
+name = "open_winlin_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
 [build-dependencies]

@@ -1,8 +1,8 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "Open Winlin Prompt",
-  "version": "2.11.0",
-  "identifier": "com.pedronunes.openwinlinprompt",
+  "productName": "Open Winlin",
+  "version": "2.12.0",
+  "identifier": "com.pedronunes.openwinlin",
   "build": {
     "beforeDevCommand": "npm run dev",
     "devUrl": "http://127.0.0.1:1420",
@@ -13,7 +13,7 @@
     "windows": [
       {
         "label": "main",
-        "title": "Open Winlin Prompt",
+        "title": "Open Winlin",
         "width": 1280,
         "height": 820,
         "minWidth": 900,
@@ -41,14 +41,14 @@
       "icons/icon.ico"
     ],
     "shortDescription": "Editor local de arquivos de texto",
-    "longDescription": "Open Winlin Prompt: crie, organize e revise arquivos Markdown, TXT, CSV, JSON, XML e YAML com prévia por formato, validação, biblioteca e IA local. Interface Svelte 5 com núcleo em Rust.",
+    "longDescription": "Open Winlin: crie, organize e revise arquivos Markdown, TXT, CSV, JSON, XML e YAML com prévia por formato, validação, biblioteca e IA local. Interface Svelte 5 com núcleo em Rust.",
     "createUpdaterArtifacts": true
   },
   "plugins": {
     "updater": {
       "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDFERjQ5RDMwRUEwRUU3RjIKUldUeTV3N3FNSjMwSFFkR210TjBEOUs5elhLcUV2dzBtY0RtUHpLbngzRGE4S0doNmgrVjlHY1UK",
       "endpoints": [
-        "https://github.com/PedroNunes0z/open-winlin-prompt/releases/latest/download/latest.json"
+        "https://github.com/PedroNunes0z/open-winlin/releases/latest/download/latest.json"
       ]
     }
   }
