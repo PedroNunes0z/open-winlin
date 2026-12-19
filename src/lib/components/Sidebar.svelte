@@ -19,6 +19,7 @@
     KeyRound,
     LayoutGrid,
     Pencil,
+    PenLine,
     Plus,
     Search,
     Sparkles,
@@ -506,6 +507,16 @@
       <LayoutGrid size={14} strokeWidth={1.7} />
       <span>Quadro de tarefas</span>
       <span class="nav-count">{project.tasks.length}</span>
+    </button>
+    <button
+      type="button"
+      class="nav-row"
+      data-active={store.view === 'sketch'}
+      onclick={() => (store.view = 'sketch')}
+    >
+      <PenLine size={14} strokeWidth={1.7} />
+      <span>Quadro</span>
+      <span class="nav-count">{project.sketch.items.length}</span>
     </button>
     <button
       type="button"

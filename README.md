@@ -46,6 +46,7 @@ Diferente de editores que dependem da internet, tudo fica no seu computador: seu
 - **Busca e substituição** — localizar e substituir (`Ctrl+F` / `Ctrl+H`) com contagem de ocorrências e diferença entre maiúsculas, busca em todos os arquivos do projeto (`Ctrl+Shift+F`), ir para linha (`Ctrl+G`), formatar documento (`Alt+Shift+F`) e duplicar/mover linhas;
 - **Biblioteca de APIs, IDEs e sites** — cadastre provedores (URL, chave local e modelos), IDEs e sites, com abertura rápida no navegador;
 - **Quadro de tarefas (kanban)** — post-its arrastáveis entre *A fazer*, *Em andamento* e *Concluído*;
+- **Quadro livre (tela infinita)** — rascunhos à mão livre com lápis, caneta, marcador, marca-texto e borracha, formas geométricas (linha, seta, retângulo, elipse, triângulo e losango), imagens por arquivo, arraste ou colagem, pan/zoom, redimensionamento, atalhos, desfazer/refazer e menu de contexto;
 - **Notas e lembretes** — folhas pautadas com cor de papel e data/hora de lembrete;
 - **Sugestões de palavras** — o editor aprende as palavras mais usadas em `word-frequency.json` e autocompleta enquanto você digita (`↑`/`↓` navegam, `Tab` aceita, `Esc` fecha);
 - **Arquivos por projeto** — cada projeto ganha uma pasta em `projects/` com os arquivos de texto, notas em Markdown, `projeto.json` e versões anteriores em `historico/`;

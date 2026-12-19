@@ -54,6 +54,16 @@
         },
       },
       {
+        id: 'action-sketch',
+        label: 'Abrir quadro livre',
+        hint: `${project.sketch.items.length} itens`,
+        group: 'Ações',
+        action: () => {
+          store.view = 'sketch';
+          store.paletteOpen = false;
+        },
+      },
+      {
         id: 'action-notes',
         label: 'Abrir notas e lembretes',
         hint: `${project.notes.length} notas`,

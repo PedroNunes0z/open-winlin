@@ -1,3 +1,4 @@
+import { emptySketchBoard } from './sketch';
 import type { Note, Project, PromptFolder, Workspace } from './types';
 import { nowIso, uid } from './utils';
 
@@ -139,6 +140,7 @@ function seedProject(): Project {
       },
     ],
     board: { columns: BOARD_COLUMNS() },
+    sketch: emptySketchBoard(),
     tasks: [
       {
         id: uid('task'),

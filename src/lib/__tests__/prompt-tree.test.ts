@@ -29,6 +29,7 @@ function makeProject(promptFolders: PromptFolder[], prompts: Prompt[]): Project 
     ides: [],
     websites: [],
     board: { columns: [] },
+    sketch: { items: [], view: { x: 0, y: 0, zoom: 1 } },
     tasks: [],
     notes: [],
     activeNoteId: null,

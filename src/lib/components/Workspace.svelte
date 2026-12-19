@@ -34,6 +34,7 @@
   import FileKindIcon from './FileKindIcon.svelte';
   import NotesView from './NotesView.svelte';
   import PreviewPane from './PreviewPane.svelte';
+  import SketchView from './SketchView.svelte';
   import SkillsView from './SkillsView.svelte';
   import SplitPromptPane from './SplitPromptPane.svelte';
 
@@ -580,6 +581,8 @@
     </div>
   {:else if store.view === 'board'}
     <BoardView />
+  {:else if store.view === 'sketch'}
+    <SketchView />
   {:else if store.view === 'notes'}
     <NotesView />
   {:else if store.view === 'attachment'}

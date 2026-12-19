@@ -115,6 +115,44 @@ export interface TrashedPrompt {
   folderTrail: string;
 }
 
+export type SketchBrush = 'pencil' | 'pen' | 'marker' | 'highlighter';
+
+export type SketchItemType = 'stroke' | 'line' | 'arrow' | 'rect' | 'ellipse' | 'triangle' | 'diamond' | 'image';
+
+export interface SketchPoint {
+  x: number;
+  y: number;
+}
+
+export interface SketchItem {
+  id: string;
+  type: SketchItemType;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  color: string;
+  width: number;
+  opacity: number;
+  fill: boolean;
+  brush?: SketchBrush;
+  /** Pontos normalizados (0..1) para traços; extremidades para linhas e setas. */
+  points?: number[];
+  /** Imagem em data URL, quando `type` é `image`. */
+  src?: string;
+}
+
+export interface SketchView {
+  x: number;
+  y: number;
+  zoom: number;
+}
+
+export interface SketchBoard {
+  items: SketchItem[];
+  view: SketchView;
+}
+
 export interface Project {
   id: string;
   name: string;
@@ -136,6 +174,8 @@ export interface Project {
   websites: SiteItem[];
   board: { columns: BoardColumn[] };
   tasks: Task[];
+  /** Quadro livre: tela infinita de rascunhos, formas e imagens. */
+  sketch: SketchBoard;
   notes: Note[];
   activeNoteId: string | null;
   trash: TrashedPrompt[];
@@ -170,7 +210,7 @@ export interface Workspace {
   backup: { lastAt: string; fileName: string };
 }
 
-export type WorkspaceView = 'editor' | 'board' | 'notes' | 'attachment' | 'skills';
+export type WorkspaceView = 'editor' | 'board' | 'sketch' | 'notes' | 'attachment' | 'skills';
 
 /* ---------------- skills ---------------- */
 

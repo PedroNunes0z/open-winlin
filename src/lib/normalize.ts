@@ -1,4 +1,5 @@
 import { BOARD_COLUMNS, createSeedWorkspace } from './seed';
+import { normalizeSketch } from './sketch';
 import type { Workspace } from './types';
 import { nowIso, uid } from './utils';
 
@@ -270,6 +271,7 @@ export function normalizeWorkspace(raw: unknown): Workspace {
         createdAt: asString(site.createdAt, nowIso()),
       })),
       board: { columns },
+      sketch: normalizeSketch(project.sketch),
       tasks,
       notes,
       activeNoteId: asString(project.activeNoteId) || notes[0]?.id || null,

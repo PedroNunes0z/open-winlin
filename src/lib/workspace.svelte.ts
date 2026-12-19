@@ -9,6 +9,7 @@ import {
 } from './formats';
 import { flattenFolderFiles, folderKey, folderLabels, normalizeWorkspace } from './normalize';
 import { BOARD_COLUMNS, createSeedWorkspace } from './seed';
+import { cloneSketchBoard, emptySketchBoard } from './sketch';
 import type {
   ApiItem,
   Attachment,
@@ -18,6 +19,7 @@ import type {
   Prompt,
   PromptFolder,
   SiteItem,
+  SketchBoard,
   StickyColor,
   Task,
   Workspace,
@@ -397,6 +399,7 @@ class WorkspaceStore {
       ides: [],
       websites: [],
       board: { columns: BOARD_COLUMNS() },
+      sketch: emptySketchBoard(),
       tasks: [],
       notes: [],
       activeNoteId: null,
@@ -469,6 +472,7 @@ class WorkspaceStore {
       ides: source.ides.map((ide) => ({ ...ide, id: uid('ide') })),
       websites: source.websites.map((site) => ({ ...site, id: uid('site') })),
       board: { columns: source.board.columns.map((column) => ({ ...column })) },
+      sketch: cloneSketchBoard(source.sketch),
       tasks: source.tasks.map((task) => ({
         ...task,
         id: uid('task'),
@@ -617,6 +621,7 @@ class WorkspaceStore {
               files: project.files,
               promptFolders: project.promptFolders,
               board: project.board,
+              sketch: project.sketch,
               tasks: project.tasks,
               apis: project.apis.map((api) => ({ ...api, apiKey: '' })),
               ides: project.ides,
@@ -1314,6 +1319,13 @@ class WorkspaceStore {
     if (kind === 'website') this.project.websites = this.project.websites.filter((item) => item.id !== id);
     /* A chave da API sai junto do item. */
     if (kind === 'api') secrets.remove(id);
+    this.save();
+  }
+
+  /* ---------------- quadro livre ---------------- */
+
+  updateSketch(mutator: (sketch: SketchBoard) => void): void {
+    mutator(this.project.sketch);
     this.save();
   }
 
