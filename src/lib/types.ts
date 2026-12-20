@@ -117,7 +117,19 @@ export interface TrashedPrompt {
 
 export type SketchBrush = 'pencil' | 'pen' | 'marker' | 'highlighter';
 
-export type SketchItemType = 'stroke' | 'line' | 'arrow' | 'rect' | 'ellipse' | 'triangle' | 'diamond' | 'image';
+export type SketchTextAlign = 'left' | 'center' | 'right';
+
+export type SketchItemType =
+  | 'stroke'
+  | 'line'
+  | 'arrow'
+  | 'rect'
+  | 'ellipse'
+  | 'triangle'
+  | 'diamond'
+  | 'image'
+  | 'text'
+  | 'diagram';
 
 export interface SketchPoint {
   x: number;
@@ -132,6 +144,8 @@ export interface SketchItem {
   w: number;
   h: number;
   color: string;
+  /** Cor de preenchimento das formas; ausente mantém o preenchimento translúcido antigo. */
+  fillColor?: string;
   width: number;
   opacity: number;
   fill: boolean;
@@ -140,12 +154,24 @@ export interface SketchItem {
   points?: number[];
   /** Imagem em data URL, quando `type` é `image`. */
   src?: string;
+  /** Texto de itens `text` e `diagram`. */
+  text?: string;
+  fontSize?: number;
+  fontWeight?: number;
+  align?: SketchTextAlign;
+  /** Ponta de seta ligada a um bloco do diagrama. */
+  fromId?: string;
+  toId?: string;
 }
 
 export interface SketchView {
   x: number;
   y: number;
   zoom: number;
+  /** Grid de linhas/colunas visível. */
+  grid?: boolean;
+  /** Alinhamento magnético às bordas dos objetos e ao grid. */
+  snap?: boolean;
 }
 
 export interface SketchBoard {
@@ -174,7 +200,7 @@ export interface Project {
   websites: SiteItem[];
   board: { columns: BoardColumn[] };
   tasks: Task[];
-  /** Quadro livre: tela infinita de rascunhos, formas e imagens. */
+  /** Quadro livre: tela infinita de rascunhos, formas, textos, diagramas e imagens. */
   sketch: SketchBoard;
   notes: Note[];
   activeNoteId: string | null;

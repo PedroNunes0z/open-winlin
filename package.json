@@ -1,6 +1,6 @@
 {
   "name": "open-winlin",
-  "version": "2.13.0",
+  "version": "2.14.0",
   "private": true,
   "type": "module",
   "description": "Open Winlin — editor local de arquivos de texto (Markdown, TXT, CSV, JSON, XML e YAML), nativo em Tauri v2",

@@ -1,17 +1,18 @@
-**Novo Quadro livre: tela infinita para rascunhos, diagramas e imagens**
+**Quadro livre ampliado, Bibliotecas recolhíveis e instalador com o ícone oficial**
 
 ### Novidades
 
-- **Quadro livre** — novo item na barra lateral com tela infinita para rascunhar, desenhar e montar diagramas sem sair do projeto.
-- **Ferramentas de desenho** — lápis, caneta, marcador, marca-texto e borracha, com paleta de cores, cor personalizada, espessura do traço e desfazer/refazer.
-- **Formas geométricas** — linha, seta, retângulo, elipse, triângulo e losango, com contorno, preenchimento claro e criação proporcional segurando `Shift`.
-- **Imagens no quadro** — insira pelo botão, arraste e solte arquivos, ou cole com `Ctrl+V`.
-- **Movimento e ajuste** — arraste, redimensione pelas oito alças, mova a tela com a mão ou a barra de espaço e navegue com pan e zoom (roda do mouse, `Ctrl`+roda ou botões).
-- **Menu de contexto** — clique com o botão direito para duplicar, trazer para frente, enviar para trás, excluir, inserir/colar imagem, ajustar à tela ou limpar o quadro.
-- **Atalhos** — `V`, `H`, `P`, `C`, `M`, `K`, `E`, `L`, `A`, `R`, `O`, `T`, `D`, além de `Ctrl+Z`, `Ctrl+Shift+Z`, `Ctrl+D`, `Delete` e `Esc`.
+- **Textos no Quadro** — nova ferramenta de texto com edição direto no quadro (duplo clique para editar), tamanho da fonte, negrito, alinhamento à esquerda/centro/direita e cor. Redimensionar segurando `Shift` mantém a proporção e escala a fonte.
+- **Diagramas no Quadro** — ferramenta de blocos com texto; arraste de um bloco até outro para criar uma seta ligada, que se mantém conectada às bordas dos blocos quando eles se movem.
+- **Preenchimento separado** — formas e blocos agora têm cor de borda e cor de preenchimento independentes, com seletor próprio.
+- **Grade e ímã** — botões para ativar a grade de linhas e colunas e o alinhamento magnético às bordas, centros dos objetos e à grade, com guias visuais durante o arraste.
+- **Controles redesenhados** — novo controle de espessura do traço com indicador visual do tamanho.
+- **Mais ações no Quadro** — exportar o quadro em PNG, copiar/recortar/colar objetos, mover a seleção com as setas (`Shift` move 10 px) e atalhos de zoom (`Ctrl` + `+`/`-`/`0`).
 
-### Integração
+### Melhorias
 
-- Cada projeto guarda o próprio quadro, com posição e zoom da câmera, incluído na duplicação de projetos, nos backups e na sincronização em disco.
-- Backups antigos sem o campo do quadro são carregados normalmente, começando vazios.
-- O Quadro de tarefas (kanban) e as demais telas seguem inalterados.
+- **Ícone do Quadro** — o item na barra lateral ganhou um ícone mais adequado.
+- **Bibliotecas** — Anexos, Pastas de referência, APIs, IDEs e WebSites agora ficam reunidos em uma seção só, com cada grupo podendo ser recolhido e expandido.
+- **Instalador** — o instalador e o desinstalador usam o ícone oficial do aplicativo.
+- **Edição e prévia** — a rolagem da edição e da prévia não fica mais sincronizada.
+- **Backups compatíveis** — quadros e projetos antigos continuam carregando normalmente; itens novos são normalizados com valores padrão.

@@ -61,7 +61,6 @@
   let pendingRange = $state<{ start: number; end: number; text: string } | null>(null);
   let suggestTimer: ReturnType<typeof setTimeout> | null = null;
   let scrollTop = $state(0);
-  let ignoreSyncUntil = 0;
   let draggingSelection = false;
   let lineHeights = $state<number[]>([]);
   let lineHeightPx = $state(22);
@@ -455,28 +454,12 @@
     });
   }
 
-  $effect(() => {
-    const signal = editor.scrollSignal;
-    if (signal.seq === 0 || signal.source !== 'preview') return;
-    const el = element;
-    if (!el) return;
-    const max = el.scrollHeight - el.clientHeight;
-    if (max <= 0) return;
-    ignoreSyncUntil = Date.now() + 120;
-    el.scrollTop = signal.ratio * max;
-    scrollTop = el.scrollTop;
-  });
-
   function syncScroll(event: Event) {
     const el = event.currentTarget as HTMLTextAreaElement;
     scrollTop = el.scrollTop;
     scrollLeft = el.scrollLeft;
     /* A barra de revisão acompanha o texto quando a vista rola. */
     if (selectionAnchor) measureSelectionAnchor();
-    if (Date.now() >= ignoreSyncUntil) {
-      const max = el.scrollHeight - el.clientHeight;
-      if (max > 0) editor.emitScroll('editor', el.scrollTop / max);
-    }
   }
 
   function mentionAtOffset(source: string, offset: number): string | null {
@@ -1712,7 +1695,6 @@
   .highlight-inner .hl-selection {
     background: color-mix(in srgb, var(--accent) 26%, transparent);
     color: inherit;
-    border-radius: 2px;
   }
 
   .highlight-inner .hl-find {

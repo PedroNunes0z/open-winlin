@@ -1,17 +1,25 @@
 <script lang="ts">
   import type { Component } from 'svelte';
+  import { tick } from 'svelte';
   import {
+    AlignCenter,
+    AlignLeft,
+    AlignRight,
     ArrowUpRight,
+    Bold,
     BringToFront,
     Brush,
     Circle,
     ClipboardPaste,
     Copy,
     Diamond,
+    Download,
     Eraser,
+    Grid3x3,
     Hand,
     Highlighter,
     ImagePlus,
+    Magnet,
     Maximize,
     Minus,
     MousePointer2,
@@ -22,25 +30,43 @@
     Square,
     Trash2,
     Triangle,
+    Type,
     Undo2,
+    Workflow,
     ZoomIn,
     ZoomOut,
   } from '@lucide/svelte';
   import {
     BRUSH_STYLE,
+    SKETCH_FONT,
+    SKETCH_LINE_HEIGHT,
     clampZoom,
     cloneSketchItems,
+    createDiagramItem,
     createImageItem,
     createShapeItem,
     createStrokeItem,
+    createTextItem,
     duplicateSketchItem,
+    gridStepForZoom,
+    hitDiagramNode,
     hitSketchItem,
     hitTopItem,
+    resolveArrowEndpoints,
     resizeSketchItem,
+    resizeSketchItemKeepingFont,
     sketchBounds,
+    snapMove,
+    snapPointToGrid,
     type SketchHandle,
   } from '$lib/sketch';
-  import type { SketchBrush, SketchItem, SketchItemType, SketchPoint } from '$lib/types';
+  import type {
+    SketchBrush,
+    SketchItem,
+    SketchItemType,
+    SketchPoint,
+    SketchTextAlign,
+  } from '$lib/types';
   import { store } from '$lib/workspace.svelte';
   import Button from './ui/Button.svelte';
   import ContextMenu, { type ContextMenuItem } from './ui/ContextMenu.svelte';
@@ -58,7 +84,9 @@
     | 'rect'
     | 'ellipse'
     | 'triangle'
-    | 'diamond';
+    | 'diamond'
+    | 'text'
+    | 'diagram';
 
   type ShapeTool = 'line' | 'arrow' | 'rect' | 'ellipse' | 'triangle' | 'diamond';
 
@@ -83,12 +111,15 @@
     ellipse: { label: 'Elipse', shortcut: 'O', icon: Circle },
     triangle: { label: 'Triângulo', shortcut: 'T', icon: Triangle },
     diamond: { label: 'Losango', shortcut: 'D', icon: Diamond },
+    text: { label: 'Texto', shortcut: 'X', icon: Type },
+    diagram: { label: 'Bloco de diagrama', shortcut: 'G', icon: Workflow },
   };
 
   const toolGroups: Tool[][] = [
     ['select', 'hand'],
     ['pencil', 'pen', 'marker', 'highlighter', 'eraser'],
     ['line', 'arrow', 'rect', 'ellipse', 'triangle', 'diamond'],
+    ['text', 'diagram'],
   ];
 
   const toolByKey = new Map<string, Tool>(
@@ -125,23 +156,69 @@
   let color = $state('#1f2933');
   let strokeWidth = $state(4);
   let fill = $state(false);
+  let fillColor = $state('#dbe9df');
   let colorTouched = false;
+  let fillColorTouched = false;
+
+  let fontSize = $state(18);
+  let fontWeight = $state(400);
+  let textAlign = $state<SketchTextAlign>('left');
 
   let selectedId = $state<string | null>(null);
   let menu = $state<{ x: number; y: number; itemId: string | null } | null>(null);
   let stageSize = $state({ w: 0, h: 0 });
   let dragOver = $state(false);
 
+  let editing = $state<{ id: string; isNew: boolean } | null>(null);
+  let editorValue = $state('');
+  let editorEl = $state<HTMLTextAreaElement | null>(null);
+  let editorSyncTick = $state(0);
+
   let undoStack = $state<SketchItem[][]>([]);
   let redoStack = $state<SketchItem[][]>([]);
+  let clipboardItem: SketchItem | null = null;
 
   const selectedItem = $derived(items.find((item) => item.id === selectedId) ?? null);
+  const editingItem = $derived(editing ? items.find((item) => item.id === editing!.id) ?? null : null);
   const showsFill = $derived(
     shapeTypes.has(tool as SketchItemType) ||
-      Boolean(selectedItem && shapeTypes.has(selectedItem.type)),
+      tool === 'diagram' ||
+      Boolean(selectedItem && (shapeTypes.has(selectedItem.type) || selectedItem.type === 'diagram')),
+  );
+  const showsTextOptions = $derived(
+    tool === 'text' ||
+      tool === 'diagram' ||
+      Boolean(
+        selectedItem &&
+          (selectedItem.type === 'text' || selectedItem.type === 'diagram'),
+      ),
+  );
+  const showsWidth = $derived(
+    tool !== 'select' && tool !== 'hand' && tool !== 'text' && tool !== 'eraser',
   );
   const zoomPercent = $derived(Math.round(view.zoom * 100));
   const menuItems = $derived<ContextMenuItem[]>(menu ? buildMenu(menu.itemId) : []);
+  const editorStyle = $derived.by(() => {
+    void editorSyncTick;
+    const item = editingItem;
+    if (!item) return '';
+    const zoom = view.zoom;
+    const left = item.x * zoom + view.x;
+    const top = item.y * zoom + view.y;
+    const padding = item.type === 'diagram' ? 8 : 0;
+    return [
+      `left:${left + padding}px`,
+      `top:${top + padding}px`,
+      `width:${Math.max(24, item.w - padding * 2) * zoom}px`,
+      `height:${Math.max(16, item.h - padding * 2) * zoom}px`,
+      `font-family:${SKETCH_FONT}`,
+      `font-size:${(item.fontSize ?? 16) * zoom}px`,
+      `font-weight:${item.fontWeight ?? 400}`,
+      `line-height:${SKETCH_LINE_HEIGHT}`,
+      `text-align:${item.align ?? 'left'}`,
+      `color:${item.color}`,
+    ].join(';');
+  });
 
   type DraftStroke = {
     kind: 'stroke';
@@ -157,11 +234,19 @@
     start: SketchPoint;
     end: SketchPoint;
     color: string;
+    fillColor?: string;
     width: number;
     fill: boolean;
     constrain: boolean;
   };
   type Draft = DraftStroke | DraftShape;
+
+  type LinkGesture = {
+    fromId: string;
+    start: SketchPoint;
+    end: SketchPoint;
+    pointerId: number;
+  };
 
   type PanGesture = {
     startX: number;
@@ -186,6 +271,9 @@
   let manipulation: Manipulation | null = null;
   let erasing: EraseGesture | null = null;
   let draft: Draft | null = null;
+  let linking: LinkGesture | null = null;
+  let guides: { x?: number; y?: number } = {};
+  let hoveredNodeId: string | null = null;
   let activePointer: number | null = null;
   let spaceDown = false;
   let dragDepth = 0;
@@ -217,6 +305,9 @@
     queueMicrotask(() => {
       refreshThemeColors();
       if (!colorTouched) color = colors.foreground;
+      if (!fillColorTouched) {
+        fillColor = store.data.theme === 'dark' ? '#21463a' : '#dbe9df';
+      }
       scheduleDraw();
     });
   });
@@ -249,22 +340,30 @@
     view.x;
     view.y;
     view.zoom;
+    view.grid;
+    view.snap;
     selectedId;
     tool;
     strokeWidth;
     color;
     fill;
+    fillColor;
+    editing;
+    editorSyncTick;
     scheduleDraw();
   });
 
   $effect(() => {
     project.id;
     selectedId = null;
+    editing = null;
     undoStack = [];
     redoStack = [];
     images.clear();
     failedImages.clear();
     draft = null;
+    linking = null;
+    guides = {};
     panGesture = null;
     manipulation = null;
     erasing = null;
@@ -300,24 +399,114 @@
     context.scale(view.zoom, view.zoom);
     for (const item of items) drawItem(context, item);
     if (draft) drawDraft(context, draft);
+    if (linking) drawLinkPreview(context, linking);
     context.restore();
 
-    if (selectedItem && tool === 'select') drawSelection(context, selectedItem);
+    if (selectedItem && tool === 'select' && !editing) drawSelection(context, selectedItem);
+    drawGuides(context, w, h);
+  }
+
+  function drawGuides(context: CanvasRenderingContext2D, w: number, h: number): void {
+    const zoom = view.zoom;
+    if (guides.x !== undefined) {
+      const x = Math.round(guides.x * zoom + view.x) + 0.5;
+      context.save();
+      context.strokeStyle = colors.accent;
+      context.lineWidth = 1;
+      context.setLineDash([4, 3]);
+      context.beginPath();
+      context.moveTo(x, 0);
+      context.lineTo(x, h);
+      context.stroke();
+      context.restore();
+    }
+    if (guides.y !== undefined) {
+      const y = Math.round(guides.y * zoom + view.y) + 0.5;
+      context.save();
+      context.strokeStyle = colors.accent;
+      context.lineWidth = 1;
+      context.setLineDash([4, 3]);
+      context.beginPath();
+      context.moveTo(0, y);
+      context.lineTo(w, y);
+      context.stroke();
+      context.restore();
+    }
+  }
+
+  function drawLinkPreview(context: CanvasRenderingContext2D, link: LinkGesture): void {
+    const node = items.find((item) => item.id === link.fromId);
+    if (!node) return;
+    const from = nodeAnchorOf(node, link.end);
+    context.save();
+    context.strokeStyle = color;
+    context.lineWidth = Math.max(1.2, strokeWidth / view.zoom > 0 ? Math.min(strokeWidth, 3) : 2);
+    context.setLineDash([6 / view.zoom, 4 / view.zoom]);
+    context.beginPath();
+    context.moveTo(from.x, from.y);
+    context.lineTo(link.end.x, link.end.y);
+    context.stroke();
+    const target = hoveredNodeId
+      ? items.find((item) => item.id === hoveredNodeId && item.type === 'diagram')
+      : null;
+    if (target) {
+      context.setLineDash([]);
+      context.lineWidth = 2 / view.zoom;
+      context.strokeStyle = colors.accent;
+      context.strokeRect(target.x - 4 / view.zoom, target.y - 4 / view.zoom, target.w + 8 / view.zoom, target.h + 8 / view.zoom);
+    }
+    context.restore();
+  }
+
+  function nodeAnchorOf(node: SketchItem, toward: SketchPoint): SketchPoint {
+    const cx = node.x + node.w / 2;
+    const cy = node.y + node.h / 2;
+    const dx = toward.x - cx;
+    const dy = toward.y - cy;
+    if (Math.abs(dx) < 0.0001 && Math.abs(dy) < 0.0001) return { x: cx, y: cy };
+    const tx = Math.abs(dx) < 0.0001 ? Infinity : (node.w / 2) / Math.abs(dx);
+    const ty = Math.abs(dy) < 0.0001 ? Infinity : (node.h / 2) / Math.abs(dy);
+    const t = Math.min(tx, ty);
+    return { x: cx + dx * t, y: cy + dy * t };
   }
 
   function drawGrid(context: CanvasRenderingContext2D, w: number, h: number): void {
     const zoom = view.zoom;
-    let step = 24;
-    while (step * zoom < 16) step *= 2;
-    while (step * zoom > 72) step /= 2;
+    const step = gridStepForZoom(zoom);
     const spacing = step * zoom;
     if (!Number.isFinite(spacing) || spacing <= 0) return;
-    const startX = ((view.x % spacing) + spacing) % spacing;
-    const startY = ((view.y % spacing) + spacing) % spacing;
-    context.fillStyle = colors.border;
-    context.globalAlpha = 0.55;
-    for (let x = startX; x < w; x += spacing) {
+    if (view.grid) {
+      const startX = ((view.x % spacing) + spacing) % spacing;
+      const startY = ((view.y % spacing) + spacing) % spacing;
+      context.save();
+      context.strokeStyle = colors.border;
+      context.lineWidth = 1;
+      context.globalAlpha = 0.45;
+      context.beginPath();
+      for (let x = startX; x < w; x += spacing) {
+        const px = Math.round(x) + 0.5;
+        context.moveTo(px, 0);
+        context.lineTo(px, h);
+      }
       for (let y = startY; y < h; y += spacing) {
+        const py = Math.round(y) + 0.5;
+        context.moveTo(0, py);
+        context.lineTo(w, py);
+      }
+      context.stroke();
+      context.restore();
+      return;
+    }
+    let dotStep = 24;
+    while (dotStep * zoom < 16) dotStep *= 2;
+    while (dotStep * zoom > 72) dotStep /= 2;
+    const dotSpacing = dotStep * zoom;
+    const startX = ((view.x % dotSpacing) + dotSpacing) % dotSpacing;
+    const startY = ((view.y % dotSpacing) + dotSpacing) % dotSpacing;
+    context.fillStyle = colors.border;
+    context.globalAlpha = 0.5;
+    for (let x = startX; x < w; x += dotSpacing) {
+      for (let y = startY; y < h; y += dotSpacing) {
         context.fillRect(Math.round(x), Math.round(y), 1, 1);
       }
     }
@@ -415,6 +604,100 @@
     return null;
   }
 
+  /** Quebra o texto em linhas que cabem em `maxWidth`. */
+  function wrapText(
+    context: CanvasRenderingContext2D,
+    text: string,
+    maxWidth: number,
+  ): string[] {
+    const lines: string[] = [];
+    const paragraphs = text.replace(/\r\n/g, '\n').split('\n');
+    for (const paragraph of paragraphs) {
+      if (paragraph === '') {
+        lines.push('');
+        continue;
+      }
+      const words = paragraph.split(/(\s+)/);
+      let current = '';
+      for (const word of words) {
+        const candidate = current + word;
+        if (current !== '' && context.measureText(candidate).width > maxWidth) {
+          lines.push(current.trimEnd());
+          current = word.trimStart();
+          while (context.measureText(current).width > maxWidth && current.length > 1) {
+            let cut = current.length - 1;
+            while (cut > 1 && context.measureText(current.slice(0, cut)).width > maxWidth) cut -= 1;
+            lines.push(current.slice(0, cut));
+            current = current.slice(cut);
+          }
+        } else {
+          current = candidate;
+        }
+      }
+      lines.push(current.trimEnd());
+    }
+    return lines;
+  }
+
+  function applyTextFont(context: CanvasRenderingContext2D, item: SketchItem): void {
+    context.font = `${item.fontWeight ?? 400} ${item.fontSize ?? 16}px ${SKETCH_FONT}`;
+    context.textBaseline = 'top';
+    context.textAlign = 'left';
+  }
+
+  function drawTextLines(
+    context: CanvasRenderingContext2D,
+    item: SketchItem,
+    centerVertically = false,
+  ): void {
+    if (editing?.id === item.id) return;
+    const text = item.text ?? '';
+    if (!text) return;
+    applyTextFont(context, item);
+    const size = item.fontSize ?? 16;
+    const lineHeight = size * SKETCH_LINE_HEIGHT;
+    const lines = wrapText(context, text, Math.max(8, item.w));
+    const totalHeight = lines.length * lineHeight;
+    const startY = centerVertically
+      ? item.y + Math.max(0, (item.h - totalHeight) / 2)
+      : item.y;
+    const align = item.align ?? (centerVertically ? 'center' : 'left');
+    context.fillStyle = item.color;
+    for (let index = 0; index < lines.length; index += 1) {
+      const line = lines[index];
+      const y = startY + index * lineHeight;
+      if (align === 'center') {
+        context.fillText(line, item.x + item.w / 2, y, Math.max(8, item.w));
+      } else if (align === 'right') {
+        const width = Math.min(context.measureText(line).width, item.w);
+        context.fillText(line, item.x + item.w - width, y, Math.max(8, item.w));
+      } else {
+        context.fillText(line, item.x, y, Math.max(8, item.w));
+      }
+    }
+  }
+
+  function roundRectPath(
+    context: CanvasRenderingContext2D,
+    x: number,
+    y: number,
+    w: number,
+    h: number,
+    radius: number,
+  ): void {
+    const r = Math.max(0, Math.min(radius, w / 2, h / 2));
+    context.moveTo(x + r, y);
+    context.lineTo(x + w - r, y);
+    context.quadraticCurveTo(x + w, y, x + w, y + r);
+    context.lineTo(x + w, y + h - r);
+    context.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
+    context.lineTo(x + r, y + h);
+    context.quadraticCurveTo(x, y + h, x, y + h - r);
+    context.lineTo(x, y + r);
+    context.quadraticCurveTo(x, y, x + r, y);
+    context.closePath();
+  }
+
   function drawItem(context: CanvasRenderingContext2D, item: SketchItem): void {
     context.save();
     context.globalAlpha = item.opacity;
@@ -448,11 +731,16 @@
       return;
     }
 
+    if (item.type === 'text') {
+      drawTextLines(context, item);
+      context.restore();
+      return;
+    }
+
     if (item.type === 'line' || item.type === 'arrow') {
-      const points = strokePoints(item);
-      if (points.length >= 2) {
-        const from = points[0];
-        const to = points[1];
+      const endpoints = resolveArrowEndpoints(item, items);
+      if (endpoints) {
+        const [from, to] = endpoints;
         context.strokeStyle = item.color;
         context.fillStyle = item.color;
         context.lineWidth = Math.max(0.6, item.width);
@@ -489,6 +777,9 @@
       case 'rect':
         context.rect(item.x, item.y, item.w, item.h);
         break;
+      case 'diagram':
+        roundRectPath(context, item.x, item.y, item.w, item.h, Math.min(12, item.h / 4, item.w / 6));
+        break;
       case 'ellipse':
         context.ellipse(
           item.x + item.w / 2,
@@ -514,8 +805,10 @@
         context.closePath();
         break;
     }
-    if (item.fill) {
-      context.fillStyle = hexWithAlpha(item.color, 0.16);
+    const isNode = item.type === 'diagram';
+    if (item.fill || isNode) {
+      if (item.fillColor) context.fillStyle = item.fillColor;
+      else context.fillStyle = hexWithAlpha(item.color, isNode ? 0.12 : 0.16);
       context.fill();
     }
     context.strokeStyle = item.color;
@@ -523,6 +816,10 @@
     context.lineJoin = 'round';
     context.lineCap = 'round';
     context.stroke();
+    if (isNode) {
+      context.globalAlpha = 1;
+      drawTextLines(context, item, true);
+    }
     context.restore();
   }
 
@@ -542,19 +839,41 @@
       active.type,
       active.start,
       active.end,
-      { color: active.color, width: active.width, fill: active.fill },
+      {
+        color: active.color,
+        width: active.width,
+        fill: active.fill,
+        fillColor: active.fillColor,
+      },
       active.constrain,
     );
     if (preview) drawItem(context, preview);
   }
 
+  function selectionBounds(item: SketchItem): { x: number; y: number; w: number; h: number } {
+    if (item.type === 'arrow' && (item.fromId || item.toId)) {
+      const endpoints = resolveArrowEndpoints(item, items);
+      if (endpoints) {
+        const [from, to] = endpoints;
+        return {
+          x: Math.min(from.x, to.x),
+          y: Math.min(from.y, to.y),
+          w: Math.max(Math.abs(to.x - from.x), 0.01),
+          h: Math.max(Math.abs(to.y - from.y), 0.01),
+        };
+      }
+    }
+    return { x: item.x, y: item.y, w: item.w, h: item.h };
+  }
+
   function handlePositions(
     item: SketchItem,
   ): { handle: SketchHandle; sx: number; sy: number }[] {
-    const sx = item.x * view.zoom + view.x;
-    const sy = item.y * view.zoom + view.y;
-    const sw = item.w * view.zoom;
-    const sh = item.h * view.zoom;
+    const bounds = selectionBounds(item);
+    const sx = bounds.x * view.zoom + view.x;
+    const sy = bounds.y * view.zoom + view.y;
+    const sw = bounds.w * view.zoom;
+    const sh = bounds.h * view.zoom;
     const mx = sx + sw / 2;
     const my = sy + sh / 2;
     return [
@@ -570,16 +889,21 @@
   }
 
   function drawSelection(context: CanvasRenderingContext2D, item: SketchItem): void {
-    const sx = item.x * view.zoom + view.x;
-    const sy = item.y * view.zoom + view.y;
-    const sw = item.w * view.zoom;
-    const sh = item.h * view.zoom;
+    const bounds = selectionBounds(item);
+    const sx = bounds.x * view.zoom + view.x;
+    const sy = bounds.y * view.zoom + view.y;
+    const sw = bounds.w * view.zoom;
+    const sh = bounds.h * view.zoom;
     context.save();
     context.strokeStyle = colors.accent;
     context.lineWidth = 1.25;
     context.setLineDash([5, 4]);
     context.strokeRect(sx - 0.5, sy - 0.5, sw + 1, sh + 1);
     context.setLineDash([]);
+    if (item.type === 'arrow' && (item.fromId || item.toId)) {
+      context.restore();
+      return;
+    }
     context.fillStyle = colors.surface;
     for (const point of handlePositions(item)) {
       context.beginPath();
@@ -691,15 +1015,38 @@
   /* ---------------- ferramentas e estilo ---------------- */
 
   function setTool(next: Tool): void {
+    if (editing) commitEditing();
     tool = next;
     menu = null;
+    if (next !== 'select' && next !== 'text' && next !== 'diagram') selectedId = null;
     scheduleDraw();
     updateCursor();
   }
 
+  function syncControlsFromItem(item: SketchItem): void {
+    if (item.type !== 'image' && item.type !== 'text') {
+      color = item.color;
+      colorTouched = true;
+    }
+    if (item.width >= 1) strokeWidth = Math.min(20, Math.max(1, Math.round(item.width)));
+    if (shapeTypes.has(item.type) || item.type === 'diagram') {
+      fill = item.fill || item.type === 'diagram';
+      if (item.fillColor) {
+        fillColor = item.fillColor;
+        fillColorTouched = true;
+      }
+    }
+    if (item.type === 'text' || item.type === 'diagram') {
+      fontSize = item.fontSize ?? (item.type === 'text' ? 18 : 14);
+      fontWeight = item.fontWeight ?? (item.type === 'text' ? 400 : 500);
+      textAlign = item.align ?? (item.type === 'diagram' ? 'center' : 'left');
+    }
+  }
+
   function applyToSelected(patch: Partial<SketchItem>): void {
     const current = selectedItem;
-    if (!current || tool !== 'select') return;
+    if (!current) return;
+    if (!(tool === 'select' || tool === 'text' || tool === 'diagram')) return;
     pushUndo();
     const target = project.sketch.items.find((item) => item.id === current.id);
     if (!target) return;
@@ -714,6 +1061,15 @@
     applyToSelected({ color: value });
   }
 
+  function pickFillColor(value: string): void {
+    fillColorTouched = true;
+    fillColor = value;
+    fill = true;
+    if (selectedItem && (shapeTypes.has(selectedItem.type) || selectedItem.type === 'diagram')) {
+      applyToSelected({ fill: true, fillColor: value });
+    }
+  }
+
   function setWidth(value: number): void {
     const safe = Math.min(20, Math.max(1, Math.round(value) || 4));
     strokeWidth = safe;
@@ -722,7 +1078,133 @@
 
   function toggleFill(): void {
     fill = !fill;
-    if (selectedItem && shapeTypes.has(selectedItem.type)) applyToSelected({ fill });
+    if (selectedItem && (shapeTypes.has(selectedItem.type) || selectedItem.type === 'diagram')) {
+      applyToSelected({ fill, ...(fill && fillColor ? { fillColor } : {}) });
+    }
+  }
+
+  function setFontSize(value: number): void {
+    const safe = Math.min(400, Math.max(6, Math.round(value) || 16));
+    fontSize = safe;
+    applyToSelected({ fontSize: safe });
+  }
+
+  function toggleBold(): void {
+    const next = fontWeight >= 600 ? 400 : 700;
+    fontWeight = next;
+    applyToSelected({ fontWeight: next });
+  }
+
+  function setTextAlign(value: SketchTextAlign): void {
+    textAlign = value;
+    applyToSelected({ align: value });
+  }
+
+  function measureTextHeight(text: string, width: number, item: { fontSize?: number; fontWeight?: number }): number {
+    const context = canvasEl?.getContext('2d');
+    const size = item.fontSize ?? 16;
+    const lineHeight = size * SKETCH_LINE_HEIGHT;
+    if (!text) return lineHeight;
+    if (!context) return text.split('\n').length * lineHeight;
+    context.save();
+    context.font = `${item.fontWeight ?? 400} ${size}px ${SKETCH_FONT}`;
+    const lines = wrapText(context, text, Math.max(8, width));
+    context.restore();
+    return Math.max(lineHeight, lines.length * lineHeight);
+  }
+
+  /* ---------------- edição de texto ---------------- */
+
+  function startEditing(itemId: string, isNew = false): void {
+    if (editing && editing.id === itemId) return;
+    if (editing) commitEditing();
+    const item = project.sketch.items.find((candidate) => candidate.id === itemId);
+    if (!item || (item.type !== 'text' && item.type !== 'diagram')) return;
+    selectedId = itemId;
+    editing = { id: itemId, isNew };
+    editorValue = item.text ?? '';
+    void (async () => {
+      await tick();
+      if (!editing || editing.id !== itemId) return;
+      editorEl?.focus();
+      if (isNew) editorEl?.select();
+      else {
+        const end = editorEl?.value.length ?? 0;
+        editorEl?.setSelectionRange(end, end);
+      }
+    })();
+    scheduleDraw();
+  }
+
+  function onEditorInput(event: Event): void {
+    editorValue = (event.currentTarget as HTMLTextAreaElement).value;
+    editorSyncTick += 1;
+  }
+
+  function commitEditing(): void {
+    const current = editing;
+    if (!current) return;
+    editing = null;
+    const target = project.sketch.items.find((item) => item.id === current.id);
+    if (!target) return;
+    const value = editorValue.replace(/\s+$/, '');
+    if (value.trim() === '') {
+      if (current.isNew) {
+        store.updateSketch((sketch) => {
+          sketch.items = sketch.items.filter((item) => item.id !== current.id);
+        });
+        if (undoStack.length > 0) undoStack = undoStack.slice(0, -1);
+        if (selectedId === current.id) selectedId = null;
+      } else if ((target.text ?? '') !== '') {
+        pushUndo();
+        target.text = '';
+        if (target.type === 'text') target.h = measureTextHeight('', target.w, target);
+        store.save();
+      }
+      scheduleDraw();
+      return;
+    }
+    const normalized = target.type === 'text' ? value : editorValue;
+    const changed = (target.text ?? '') !== normalized;
+    if (changed && !current.isNew) pushUndo();
+    target.text = normalized;
+    if (target.type === 'text') {
+      target.h = measureTextHeight(normalized, target.w, target);
+    }
+    store.save();
+    scheduleDraw();
+  }
+
+  function cancelEditing(): void {
+    const current = editing;
+    if (!current) return;
+    editing = null;
+    if (current.isNew) {
+      store.updateSketch((sketch) => {
+        sketch.items = sketch.items.filter((item) => item.id !== current.id);
+      });
+      if (undoStack.length > 0) undoStack = undoStack.slice(0, -1);
+      if (selectedId === current.id) selectedId = null;
+    }
+    scheduleDraw();
+  }
+
+  function onEditorKeyDown(event: KeyboardEvent): void {
+    event.stopPropagation();
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      cancelEditing();
+      return;
+    }
+    if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) {
+      event.preventDefault();
+      commitEditing();
+      return;
+    }
+    if (event.key === 'Enter' && !event.shiftKey && editingItem?.type === 'diagram') {
+      event.preventDefault();
+      commitEditing();
+    }
   }
 
   /* ---------------- ações de itens ---------------- */
@@ -750,11 +1232,102 @@
       sketch.items = [...sketch.items, copy];
     });
     selectedId = copy.id;
+    syncControlsFromItem(copy);
     scheduleDraw();
   }
 
   function duplicateSelected(): void {
     if (selectedId) duplicateItem(selectedId);
+  }
+
+  function copySelected(): void {
+    const source = selectedItem;
+    if (!source) return;
+    clipboardItem = { ...source, ...(source.points ? { points: [...source.points] } : {}) };
+    store.notify('Objeto copiado.');
+  }
+
+  function cutSelected(): void {
+    if (!selectedItem) return;
+    copySelected();
+    deleteSelected();
+  }
+
+  function pasteItem(): void {
+    if (!clipboardItem) return;
+    const copy = duplicateSketchItem(clipboardItem, 22);
+    pushUndo();
+    store.updateSketch((sketch) => {
+      sketch.items = [...sketch.items, copy];
+    });
+    selectedId = copy.id;
+    tool = 'select';
+    syncControlsFromItem(copy);
+    scheduleDraw();
+    updateCursor();
+  }
+
+  function nudgeSelected(dx: number, dy: number): void {
+    const current = selectedItem;
+    if (!current) return;
+    if (current.type === 'arrow' && current.fromId && current.toId) return;
+    const target = project.sketch.items.find((item) => item.id === current.id);
+    if (!target) return;
+    pushUndo();
+    target.x = current.x + dx;
+    target.y = current.y + dy;
+    store.save();
+    scheduleDraw();
+  }
+
+  async function exportPng(): Promise<void> {
+    const bounds = sketchBounds(project.sketch.items);
+    if (!bounds) {
+      store.notify('Não há nada para exportar no quadro.', 'error');
+      return;
+    }
+    await Promise.all(
+      project.sketch.items
+        .filter((item) => item.type === 'image' && item.src)
+        .map(
+          (item) =>
+            new Promise<void>((resolve) => {
+              const image = new Image();
+              image.onload = () => {
+                images.set(item.src!, image);
+                resolve();
+              };
+              image.onerror = () => resolve();
+              image.src = item.src!;
+            }),
+        ),
+    );
+    const padding = 32;
+    const width = Math.max(1, Math.ceil(bounds.w + padding * 2));
+    const height = Math.max(1, Math.ceil(bounds.h + padding * 2));
+    const scale = Math.min(2, Math.max(1, 4096 / Math.max(width, height)));
+    const offscreen = document.createElement('canvas');
+    offscreen.width = Math.ceil(width * scale);
+    offscreen.height = Math.ceil(height * scale);
+    const context = offscreen.getContext('2d');
+    if (!context) return;
+    context.scale(scale, scale);
+    context.fillStyle = colors.surface;
+    context.fillRect(0, 0, width, height);
+    context.translate(padding - bounds.x, padding - bounds.y);
+    for (const item of project.sketch.items) drawItem(context, item);
+    const blob = await new Promise<Blob | null>((resolve) => offscreen.toBlob(resolve, 'image/png'));
+    if (!blob) {
+      store.notify('Não foi possível gerar a imagem.', 'error');
+      return;
+    }
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = 'quadro.png';
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 2000);
+    store.notify('Quadro exportado como PNG.');
   }
 
   function reorderItem(id: string, toFront: boolean): void {
@@ -979,8 +1552,14 @@
     scheduleDraw();
   }
 
+  function snapGridPoint(point: SketchPoint): SketchPoint {
+    if (!view.snap || !view.grid) return point;
+    return snapPointToGrid(point, gridStepForZoom(view.zoom));
+  }
+
   function onPointerDown(event: PointerEvent): void {
     if (event.button === 2) return;
+    if (editing) commitEditing();
     menu = null;
     const canvas = canvasEl;
     if (!canvas) return;
@@ -1000,10 +1579,11 @@
     }
 
     const world = toWorld(event.clientX, event.clientY);
+    const zoom = project.sketch.view.zoom;
 
     if (tool === 'select') {
       const current = selectedItem;
-      if (current) {
+      if (current && !(current.type === 'arrow' && (current.fromId || current.toId))) {
         const handle = handleAt(current, event.clientX, event.clientY);
         if (handle) {
           manipulation = {
@@ -1020,19 +1600,23 @@
           return;
         }
       }
-      const hit = hitTopItem(project.sketch.items, world, project.sketch.view.zoom);
+      const hit = hitTopItem(project.sketch.items, world, zoom);
       if (hit) {
         selectedId = hit.id;
-        manipulation = {
-          kind: 'move',
-          itemId: hit.id,
-          start: world,
-          initial: { ...hit, ...(hit.points ? { points: [...hit.points] } : {}) },
-          pointerId: event.pointerId,
-          historyPushed: false,
-        };
-        capture(event.pointerId);
-        updateCursor(true, null);
+        syncControlsFromItem(hit);
+        const locked = hit.type === 'arrow' && Boolean(hit.fromId && hit.toId);
+        if (!locked) {
+          manipulation = {
+            kind: 'move',
+            itemId: hit.id,
+            start: world,
+            initial: { ...hit, ...(hit.points ? { points: [...hit.points] } : {}) },
+            pointerId: event.pointerId,
+            historyPushed: false,
+          };
+          capture(event.pointerId);
+        }
+        updateCursor(!locked, null);
         scheduleDraw();
         return;
       }
@@ -1046,6 +1630,64 @@
       erasing = { pointerId: event.pointerId, historyPushed: false };
       capture(event.pointerId);
       eraseAt(world);
+      return;
+    }
+
+    if (tool === 'text') {
+      const at = snapGridPoint(world);
+      const item = createTextItem(
+        '',
+        at,
+        { color, fontSize, fontWeight, align: textAlign },
+        240,
+      );
+      pushUndo();
+      store.updateSketch((sketch) => {
+        sketch.items = [...sketch.items, item];
+      });
+      selectedId = item.id;
+      tool = 'select';
+      startEditing(item.id, true);
+      updateCursor();
+      return;
+    }
+
+    if (tool === 'diagram') {
+      const existing = hitDiagramNode(project.sketch.items, world, zoom);
+      if (existing) {
+        linking = {
+          fromId: existing.id,
+          start: world,
+          end: world,
+          pointerId: event.pointerId,
+        };
+        selectedId = existing.id;
+        capture(event.pointerId);
+        scheduleDraw();
+        return;
+      }
+      const at = snapGridPoint(world);
+      const item = createDiagramItem(
+        at,
+        168,
+        58,
+        {
+          color,
+          width: Math.min(strokeWidth, 6),
+          fill: true,
+          fillColor: fill ? fillColor : undefined,
+        },
+        'Bloco',
+      );
+      pushUndo();
+      store.updateSketch((sketch) => {
+        sketch.items = [...sketch.items, item];
+      });
+      selectedId = item.id;
+      tool = 'select';
+      syncControlsFromItem(item);
+      startEditing(item.id, true);
+      updateCursor();
       return;
     }
 
@@ -1068,12 +1710,14 @@
     }
 
     if (shapeTools.has(tool)) {
+      const start = snapGridPoint(world);
       draft = {
         kind: 'shape',
         type: tool as ShapeTool,
-        start: world,
-        end: world,
+        start,
+        end: start,
         color,
+        fillColor: fill ? fillColor : undefined,
         width: strokeWidth,
         fill,
         constrain: event.shiftKey,
@@ -1108,20 +1752,50 @@
       const target = project.sketch.items.find((item) => item.id === manipulation!.itemId);
       if (!target) return;
       if (manipulation.kind === 'move') {
-        target.x = manipulation.initial.x + deltaWorldX;
-        target.y = manipulation.initial.y + deltaWorldY;
+        let nextX = manipulation.initial.x + deltaWorldX;
+        let nextY = manipulation.initial.y + deltaWorldY;
+        guides = {};
+        if (view.snap) {
+          const gridStep = view.grid ? gridStepForZoom(zoom) : null;
+          const snapped = snapMove(
+            {
+              x: manipulation.initial.x,
+              y: manipulation.initial.y,
+              w: manipulation.initial.w,
+              h: manipulation.initial.h,
+            },
+            deltaWorldX,
+            deltaWorldY,
+            project.sketch.items,
+            manipulation.itemId,
+            8 / zoom,
+            gridStep,
+          );
+          nextX = manipulation.initial.x + snapped.dx;
+          nextY = manipulation.initial.y + snapped.dy;
+          guides = {
+            ...(snapped.guideX !== undefined ? { x: snapped.guideX } : {}),
+            ...(snapped.guideY !== undefined ? { y: snapped.guideY } : {}),
+          };
+        }
+        target.x = nextX;
+        target.y = nextY;
       } else if (manipulation.handle) {
-        const resized = resizeSketchItem(
-          manipulation.initial,
-          manipulation.handle,
-          deltaWorldX,
-          deltaWorldY,
-          0.5 / zoom,
-        );
+        const initial = manipulation.initial;
+        const keepAspect = event.shiftKey;
+        const resized =
+          initial.type === 'text' && keepAspect
+            ? resizeSketchItemKeepingFont(initial, manipulation.handle, deltaWorldX, deltaWorldY, 0.5 / zoom)
+            : resizeSketchItem(initial, manipulation.handle, deltaWorldX, deltaWorldY, 0.5 / zoom, keepAspect);
         target.x = resized.x;
         target.y = resized.y;
         target.w = resized.w;
         target.h = resized.h;
+        if (initial.type === 'text' && keepAspect && resized.fontSize !== undefined) {
+          target.fontSize = resized.fontSize;
+        } else if (initial.type === 'text') {
+          target.h = measureTextHeight(target.text ?? '', target.w, target);
+        }
       }
       scheduleDraw();
       return;
@@ -1129,6 +1803,15 @@
 
     if (erasing && event.pointerId === erasing.pointerId) {
       eraseAt(toWorld(event.clientX, event.clientY));
+      return;
+    }
+
+    if (linking && event.pointerId === linking.pointerId) {
+      const world = toWorld(event.clientX, event.clientY);
+      linking.end = world;
+      const node = hitDiagramNode(project.sketch.items, world, project.sketch.view.zoom, linking.fromId);
+      hoveredNodeId = node?.id ?? null;
+      scheduleDraw();
       return;
     }
 
@@ -1142,7 +1825,7 @@
           scheduleDraw();
         }
       } else {
-        draft.end = world;
+        draft.end = snapGridPoint(world);
         draft.constrain = event.shiftKey;
         scheduleDraw();
       }
@@ -1163,7 +1846,28 @@
     store.updateSketch((sketch) => {
       sketch.items = [...sketch.items, item];
     });
+    selectedId = item.id;
     scheduleDraw();
+  }
+
+  function finishLinking(link: LinkGesture, world: SketchPoint): void {
+    const target = hitDiagramNode(project.sketch.items, world, project.sketch.view.zoom, link.fromId);
+    if (!target) return;
+    const source = project.sketch.items.find((item) => item.id === link.fromId);
+    if (!source) return;
+    const fromCenter = { x: source.x + source.w / 2, y: source.y + source.h / 2 };
+    const toCenter = { x: target.x + target.w / 2, y: target.y + target.h / 2 };
+    const arrow = createShapeItem(
+      'arrow',
+      fromCenter,
+      toCenter,
+      { color, width: Math.max(1.5, Math.min(strokeWidth, 4)), fill: false },
+      false,
+    );
+    if (!arrow) return;
+    arrow.fromId = source.id;
+    arrow.toId = target.id;
+    commitNewItem(arrow);
   }
 
   function onPointerUp(event: PointerEvent): void {
@@ -1183,6 +1887,7 @@
     if (manipulation && event.pointerId === manipulation.pointerId) {
       if (manipulation.historyPushed) store.save();
       manipulation = null;
+      guides = {};
       updateCursor();
       scheduleDraw();
       return;
@@ -1191,6 +1896,16 @@
     if (erasing && event.pointerId === erasing.pointerId) {
       erasing = null;
       updateCursor();
+      return;
+    }
+
+    if (linking && event.pointerId === linking.pointerId) {
+      const finished = linking;
+      linking = null;
+      hoveredNodeId = null;
+      finishLinking(finished, toWorld(event.clientX, event.clientY));
+      updateCursor();
+      scheduleDraw();
       return;
     }
 
@@ -1211,7 +1926,12 @@
           finished.type,
           finished.start,
           finished.end,
-          { color: finished.color, width: finished.width, fill: finished.fill },
+          {
+            color: finished.color,
+            width: finished.width,
+            fill: finished.fill,
+            fillColor: finished.fillColor,
+          },
           finished.constrain,
         );
         if (item) commitNewItem(item);
@@ -1226,25 +1946,61 @@
     manipulation = null;
     erasing = null;
     draft = null;
+    linking = null;
+    hoveredNodeId = null;
+    guides = {};
     activePointer = null;
     scheduleDraw();
     updateCursor();
   }
 
-  function onContextMenu(event: MouseEvent): void {
-    event.preventDefault();
+  function onDoubleClick(event: MouseEvent): void {
     const world = toWorld(event.clientX, event.clientY);
     const hit = hitTopItem(project.sketch.items, world, project.sketch.view.zoom);
-    if (hit) selectedId = hit.id;
-    else selectedId = null;
+    if (!hit) return;
+    if (hit.type === 'text' || hit.type === 'diagram') {
+      event.preventDefault();
+      selectedId = hit.id;
+      startEditing(hit.id, false);
+    }
+  }
+
+  function onContextMenu(event: MouseEvent): void {
+    event.preventDefault();
+    if (editing) commitEditing();
+    const world = toWorld(event.clientX, event.clientY);
+    const hit = hitTopItem(project.sketch.items, world, project.sketch.view.zoom);
+    if (hit) {
+      selectedId = hit.id;
+      syncControlsFromItem(hit);
+    } else selectedId = null;
     menu = { x: event.clientX, y: event.clientY, itemId: hit?.id ?? null };
     scheduleDraw();
   }
 
+  function toggleGrid(): void {
+    store.updateSketch((sketch) => {
+      sketch.view.grid = !sketch.view.grid;
+    });
+    scheduleDraw();
+  }
+
+  function toggleSnap(): void {
+    store.updateSketch((sketch) => {
+      sketch.view.snap = !sketch.view.snap;
+    });
+  }
+
   function buildMenu(itemId: string | null): ContextMenuItem[] {
     if (itemId) {
+      const item = project.sketch.items.find((candidate) => candidate.id === itemId);
+      const editableText = item && (item.type === 'text' || item.type === 'diagram');
       return [
-        { id: 'duplicate', label: 'Duplicar', icon: Copy, hint: 'Ctrl+D' },
+        ...(editableText
+          ? [{ id: 'edit', label: 'Editar texto', icon: Type, hint: 'Duplo clique' }]
+          : []),
+        { id: 'copy', label: 'Copiar', icon: Copy, hint: 'Ctrl+C', separated: editableText },
+        { id: 'duplicate', label: 'Duplicar', icon: Copy, hint: 'Ctrl+D', separated: true },
         { id: 'front', label: 'Trazer para frente', icon: BringToFront },
         { id: 'back', label: 'Enviar para trás', icon: SendToBack },
         { id: 'delete', label: 'Excluir', icon: Trash2, hint: 'Del', danger: true, separated: true },
@@ -1252,7 +2008,12 @@
     }
     return [
       { id: 'image', label: 'Inserir imagem', icon: ImagePlus },
-      { id: 'paste', label: 'Colar imagem', icon: ClipboardPaste, hint: 'Ctrl+V' },
+      clipboardItem
+        ? { id: 'paste', label: 'Colar objeto', icon: ClipboardPaste, hint: 'Ctrl+V' }
+        : { id: 'paste', label: 'Colar imagem', icon: ClipboardPaste, hint: 'Ctrl+V' },
+      { id: 'grid', label: view.grid ? 'Ocultar grade' : 'Mostrar grade', icon: Grid3x3, separated: true },
+      { id: 'snap', label: view.snap ? 'Desligar ímã' : 'Ligar ímã', icon: Magnet },
+      { id: 'export', label: 'Exportar PNG', icon: Download },
       { id: 'fit', label: 'Ajustar à tela', icon: Maximize, separated: true },
       {
         id: 'clear',
@@ -1270,12 +2031,20 @@
     menu = null;
     if (!current) return;
     const itemId = current.itemId;
-    if (id === 'duplicate' && itemId) duplicateItem(itemId);
+    if (id === 'edit' && itemId) startEditing(itemId, false);
+    else if (id === 'copy' && itemId) copySelected();
+    else if (id === 'duplicate' && itemId) duplicateItem(itemId);
     else if (id === 'front' && itemId) reorderItem(itemId, true);
     else if (id === 'back' && itemId) reorderItem(itemId, false);
     else if (id === 'delete' && itemId) deleteItem(itemId);
     else if (id === 'image') openImagePicker();
-    else if (id === 'paste') void pasteFromClipboard();
+    else if (id === 'paste') {
+      if (clipboardItem) pasteItem();
+      else void pasteFromClipboard();
+    }
+    else if (id === 'grid') toggleGrid();
+    else if (id === 'snap') toggleSnap();
+    else if (id === 'export') void exportPng();
     else if (id === 'fit') fitView();
     else if (id === 'clear') clearBoard();
   }
@@ -1336,6 +2105,42 @@
         duplicateSelected();
         return;
       }
+      if (mod && key === 'c') {
+        if (selectedId) {
+          event.preventDefault();
+          copySelected();
+        }
+        return;
+      }
+      if (mod && key === 'x') {
+        if (selectedId) {
+          event.preventDefault();
+          cutSelected();
+        }
+        return;
+      }
+      if (mod && key === 'v') {
+        if (clipboardItem) {
+          event.preventDefault();
+          pasteItem();
+        }
+        return;
+      }
+      if (mod && (key === '=' || key === '+')) {
+        event.preventDefault();
+        zoomByButton(1.2);
+        return;
+      }
+      if (mod && key === '-') {
+        event.preventDefault();
+        zoomByButton(1 / 1.2);
+        return;
+      }
+      if (mod && key === '0') {
+        event.preventDefault();
+        resetZoom();
+        return;
+      }
       if (mod || event.altKey) return;
 
       if (event.key === 'Delete' || event.key === 'Backspace') {
@@ -1343,6 +2148,15 @@
           event.preventDefault();
           deleteSelected();
         }
+        return;
+      }
+      if (event.key.startsWith('Arrow') && selectedId) {
+        event.preventDefault();
+        const step = event.shiftKey ? 10 : 1;
+        if (event.key === 'ArrowLeft') nudgeSelected(-step, 0);
+        else if (event.key === 'ArrowRight') nudgeSelected(step, 0);
+        else if (event.key === 'ArrowUp') nudgeSelected(0, -step);
+        else if (event.key === 'ArrowDown') nudgeSelected(0, step);
         return;
       }
       if (event.key === 'Escape') {
@@ -1411,6 +2225,15 @@
       </p>
     </div>
     <div class="head-actions">
+      <Button
+        variant="ghost"
+        size="sm"
+        onclick={() => void exportPng()}
+        disabled={project.sketch.items.length === 0}
+        title="Exportar o quadro como imagem PNG"
+      >
+        <Download size={13} strokeWidth={1.8} /> Exportar PNG
+      </Button>
       <Button variant="ghost" size="sm" onclick={fitView} title="Ajustar o conteúdo à tela">
         <Maximize size={13} strokeWidth={1.8} /> Ajustar
       </Button>
@@ -1446,10 +2269,27 @@
       onpointerup={onPointerUp}
       onpointercancel={onPointerCancel}
       onpointerleave={() => {
-        if (!panGesture && !manipulation && !draft) updateCursor();
+        if (!panGesture && !manipulation && !draft && !linking) updateCursor();
       }}
+      ondblclick={onDoubleClick}
       oncontextmenu={onContextMenu}
     ></canvas>
+
+    {#if editing && editingItem}
+      <textarea
+        class="text-editor"
+        class:text-editor--node={editingItem.type === 'diagram'}
+        style={editorStyle}
+        bind:this={editorEl}
+        bind:value={editorValue}
+        aria-label={editingItem.type === 'diagram' ? 'Texto do bloco' : 'Texto'}
+        spellcheck="false"
+        oninput={onEditorInput}
+        onkeydown={onEditorKeyDown}
+        onblur={() => commitEditing()}
+        onpointerdown={(event) => event.stopPropagation()}
+      ></textarea>
+    {/if}
 
     <div class="toolbar" role="toolbar" aria-label="Ferramentas do quadro">
       {#each toolGroups as group, groupIndex}
@@ -1502,6 +2342,29 @@
       >
         <Redo2 size={15} strokeWidth={1.8} />
       </button>
+      <span class="tool-sep" aria-hidden="true"></span>
+      <button
+        type="button"
+        class="tool-btn"
+        data-active={Boolean(view.grid)}
+        aria-pressed={Boolean(view.grid)}
+        aria-label="Grade de linhas"
+        title="Grade de linhas e colunas"
+        onclick={toggleGrid}
+      >
+        <Grid3x3 size={15} strokeWidth={1.8} />
+      </button>
+      <button
+        type="button"
+        class="tool-btn"
+        data-active={view.snap !== false}
+        aria-pressed={view.snap !== false}
+        aria-label="Ímã de alinhamento"
+        title="Ímã: alinha bordas e centros (e a grade, quando ligada)"
+        onclick={toggleSnap}
+      >
+        <Magnet size={15} strokeWidth={1.8} />
+      </button>
     </div>
 
     <div class="options" aria-label="Cores e espessura">
@@ -1527,20 +2390,30 @@
           />
         </label>
       </div>
-      <span class="opt-sep" aria-hidden="true"></span>
-      <label class="width-control" title="Espessura do traço">
-        <span class="width-label">Traço</span>
-        <input
-          type="range"
-          min="1"
-          max="20"
-          step="1"
-          value={strokeWidth}
-          aria-label="Espessura do traço"
-          oninput={(event) => setWidth(Number((event.currentTarget as HTMLInputElement).value))}
-        />
-        <span class="width-value">{strokeWidth}</span>
-      </label>
+      {#if showsWidth}
+        <span class="opt-sep" aria-hidden="true"></span>
+        <label class="width-control" title="Espessura do traço">
+          <span class="width-preview" aria-hidden="true">
+            <span
+              class="width-dot"
+              style:width={`${Math.min(16, 2 + strokeWidth * 0.8)}px`}
+              style:height={`${Math.min(16, 2 + strokeWidth * 0.8)}px`}
+            ></span>
+          </span>
+          <input
+            class="width-slider"
+            type="range"
+            min="1"
+            max="20"
+            step="1"
+            value={strokeWidth}
+            style:--progress={`${((strokeWidth - 1) / 19) * 100}%`}
+            aria-label="Espessura do traço"
+            oninput={(event) => setWidth(Number((event.currentTarget as HTMLInputElement).value))}
+          />
+          <span class="width-value">{strokeWidth}</span>
+        </label>
+      {/if}
       {#if showsFill}
         <span class="opt-sep" aria-hidden="true"></span>
         <button
@@ -1548,11 +2421,79 @@
           class="fill-toggle"
           data-active={fill}
           aria-pressed={fill}
-          title="Preencher formas com uma versão clara da cor"
+          title={fill ? 'Remover preenchimento' : 'Preencher a forma com uma cor separada'}
           onclick={toggleFill}
         >
-          Preenchido
+          <span class="fill-chip" style:background={fill ? fillColor : 'transparent'}></span>
+          <span>{fill ? 'Preenchido' : 'Sem preenchimento'}</span>
         </button>
+        {#if fill}
+          <label class="fill-color" title="Cor de preenchimento">
+            <input
+              type="color"
+              value={fillColor}
+              aria-label="Cor de preenchimento"
+              oninput={(event) => pickFillColor((event.currentTarget as HTMLInputElement).value)}
+            />
+          </label>
+        {/if}
+      {/if}
+      {#if showsTextOptions}
+        <span class="opt-sep" aria-hidden="true"></span>
+        <div class="text-controls" role="group" aria-label="Texto">
+          <button
+            type="button"
+            class="opt-btn"
+            data-active={fontWeight >= 600}
+            aria-pressed={fontWeight >= 600}
+            title="Negrito"
+            onclick={toggleBold}
+          >
+            <Bold size={13} strokeWidth={2} />
+          </button>
+          <label class="font-size-control" title="Tamanho da fonte">
+            <span class="font-size-label">A</span>
+            <input
+              class="font-size-input"
+              type="number"
+              min="6"
+              max="400"
+              step="1"
+              value={fontSize}
+              aria-label="Tamanho da fonte"
+              onchange={(event) => setFontSize(Number((event.currentTarget as HTMLInputElement).value))}
+            />
+            <span class="font-size-unit">px</span>
+          </label>
+          <span class="opt-sep opt-sep--inner" aria-hidden="true"></span>
+          <button
+            type="button"
+            class="opt-btn"
+            data-active={textAlign === 'left'}
+            title="Alinhar à esquerda"
+            onclick={() => setTextAlign('left')}
+          >
+            <AlignLeft size={13} strokeWidth={1.8} />
+          </button>
+          <button
+            type="button"
+            class="opt-btn"
+            data-active={textAlign === 'center'}
+            title="Centralizar"
+            onclick={() => setTextAlign('center')}
+          >
+            <AlignCenter size={13} strokeWidth={1.8} />
+          </button>
+          <button
+            type="button"
+            class="opt-btn"
+            data-active={textAlign === 'right'}
+            title="Alinhar à direita"
+            onclick={() => setTextAlign('right')}
+          >
+            <AlignRight size={13} strokeWidth={1.8} />
+          </button>
+        </div>
       {/if}
     </div>
 
@@ -1574,9 +2515,9 @@
     {#if project.sketch.items.length === 0}
       <div class="empty-hint" aria-hidden="true">
         <strong>Rascunhe à vontade</strong>
-        <span>Desenhe, crie formas ou solte uma imagem aqui.</span>
+        <span>Desenhe, crie formas, textos, diagramas ou solte uma imagem aqui.</span>
         <span class="empty-keys">
-          <kbd>V</kbd> selecionar · <kbd>H</kbd> mover tela · <kbd>Ctrl</kbd>+roda para zoom
+          <kbd>V</kbd> selecionar · <kbd>X</kbd> texto · <kbd>G</kbd> diagrama · <kbd>Ctrl</kbd>+roda para zoom
         </span>
       </div>
     {/if}
@@ -1814,39 +2755,115 @@
   .width-control {
     display: inline-flex;
     align-items: center;
-    gap: 6px;
+    gap: 7px;
     flex: none;
     font-size: 11px;
     color: var(--muted-foreground);
   }
 
-  .width-control input[type='range'] {
-    width: 88px;
-    min-width: 60px;
-    accent-color: var(--accent);
+  .width-preview {
+    display: grid;
+    place-items: center;
+    width: 20px;
+    height: 20px;
+    flex: none;
+    border-radius: 5px;
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+  }
+
+  .width-dot {
+    display: block;
+    border-radius: 50%;
+    background: var(--foreground);
+    opacity: 0.82;
+    transition:
+      width 110ms ease,
+      height 110ms ease;
+  }
+
+  .width-slider {
+    -webkit-appearance: none;
+    appearance: none;
+    width: 104px;
+    min-width: 64px;
+    height: 18px;
+    margin: 0;
+    background: transparent;
     cursor: pointer;
   }
 
-  .width-label {
-    font-size: 10.5px;
+  .width-slider::-webkit-slider-runnable-track {
+    height: 4px;
+    border-radius: 999px;
+    background: linear-gradient(
+      to right,
+      var(--accent) 0,
+      var(--accent) var(--progress, 20%),
+      var(--border) var(--progress, 20%),
+      var(--border) 100%
+    );
+  }
+
+  .width-slider::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    appearance: none;
+    width: 14px;
+    height: 14px;
+    margin-top: -5px;
+    border-radius: 50%;
+    background: var(--accent);
+    border: 2px solid var(--surface);
+    box-shadow: 0 0 0 1px var(--accent);
+    transition: transform 100ms ease;
+  }
+
+  .width-slider:hover::-webkit-slider-thumb,
+  .width-slider:focus-visible::-webkit-slider-thumb {
+    transform: scale(1.12);
+  }
+
+  .width-slider::-moz-range-track {
+    height: 4px;
+    border-radius: 999px;
+    background: var(--border);
+  }
+
+  .width-slider::-moz-range-progress {
+    height: 4px;
+    border-radius: 999px;
+    background: var(--accent);
+  }
+
+  .width-slider::-moz-range-thumb {
+    width: 12px;
+    height: 12px;
+    border-radius: 50%;
+    background: var(--accent);
+    border: 2px solid var(--surface);
+    box-shadow: 0 0 0 1px var(--accent);
   }
 
   .width-value {
     font-family: var(--font-mono);
     font-size: 10px;
-    min-width: 16px;
+    min-width: 18px;
     text-align: right;
     color: var(--foreground);
   }
 
   .fill-toggle {
-    height: 23px;
-    padding: 0 8px;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    height: 24px;
+    padding: 0 8px 0 6px;
     flex: none;
     border-radius: 5px;
     border: 1px solid var(--border);
     font-size: 10.5px;
     color: var(--muted-foreground);
+    white-space: nowrap;
     transition:
       background-color 120ms ease,
       color 120ms ease,
@@ -1862,6 +2879,150 @@
     background: var(--accent-soft);
     border-color: var(--accent);
     color: var(--accent);
+  }
+
+  .fill-chip {
+    width: 12px;
+    height: 12px;
+    flex: none;
+    border-radius: 50%;
+    border: 1px solid var(--border-strong);
+  }
+
+  .fill-color {
+    display: grid;
+    place-items: center;
+    width: 22px;
+    height: 22px;
+    flex: none;
+    border-radius: 50%;
+    border: 1px solid var(--border-strong);
+    overflow: hidden;
+    cursor: pointer;
+  }
+
+  .fill-color:hover {
+    border-color: var(--accent);
+  }
+
+  .fill-color input {
+    width: 26px;
+    height: 26px;
+    padding: 0;
+    border: none;
+    background: none;
+    cursor: pointer;
+  }
+
+  .fill-color input::-webkit-color-swatch-wrapper {
+    padding: 0;
+  }
+
+  .fill-color input::-webkit-color-swatch {
+    border: none;
+  }
+
+  .text-controls {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    flex: none;
+  }
+
+  .opt-btn {
+    display: grid;
+    place-items: center;
+    width: 26px;
+    height: 24px;
+    border-radius: 5px;
+    color: var(--muted-foreground);
+    transition:
+      background-color 120ms ease,
+      color 120ms ease;
+  }
+
+  .opt-btn:hover {
+    background: var(--muted);
+    color: var(--foreground);
+  }
+
+  .opt-btn[data-active='true'] {
+    background: var(--accent-soft);
+    color: var(--accent);
+  }
+
+  .font-size-control {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    height: 24px;
+    padding: 0 5px;
+    border: 1px solid var(--border);
+    border-radius: 5px;
+    color: var(--muted-foreground);
+    cursor: text;
+  }
+
+  .font-size-control:focus-within {
+    border-color: var(--accent);
+  }
+
+  .font-size-label {
+    font-size: 9.5px;
+    opacity: 0.8;
+  }
+
+  .font-size-input {
+    width: 32px;
+    padding: 0;
+    border: none;
+    background: transparent;
+    font-family: var(--font-mono);
+    font-size: 10.5px;
+    color: var(--foreground);
+    text-align: right;
+    outline: none;
+    -moz-appearance: textfield;
+    appearance: textfield;
+  }
+
+  .font-size-input::-webkit-inner-spin-button,
+  .font-size-input::-webkit-outer-spin-button {
+    -webkit-appearance: none;
+    margin: 0;
+  }
+
+  .font-size-unit {
+    font-size: 9px;
+    opacity: 0.7;
+  }
+
+  .opt-sep--inner {
+    height: 14px;
+    margin: 0 2px;
+  }
+
+  .text-editor {
+    position: absolute;
+    z-index: 12;
+    margin: 0;
+    padding: 1px 3px;
+    border: 1.5px solid var(--accent);
+    border-radius: 4px;
+    background: color-mix(in srgb, var(--surface) 86%, transparent);
+    box-shadow: 0 6px 20px -12px rgb(20 24 20 / 0.55);
+    resize: none;
+    overflow: hidden;
+    outline: none;
+    white-space: pre-wrap;
+    word-break: break-word;
+    caret-color: var(--accent);
+  }
+
+  .text-editor--node {
+    padding: 8px;
+    border-radius: 10px;
+    background: color-mix(in srgb, var(--surface) 78%, transparent);
   }
 
   .zoombar {
@@ -1970,7 +3131,7 @@
       top: 52px;
     }
 
-    .width-control input[type='range'] {
+    .width-slider {
       width: 64px;
     }
   }

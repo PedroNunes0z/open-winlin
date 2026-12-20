@@ -41,8 +41,6 @@
   let timer: ReturnType<typeof setTimeout> | null = null;
 
   let docEl = $state<HTMLDivElement | null>(null);
-  let scrollEl = $state<HTMLDivElement | null>(null);
-  let ignoreScrollUntil = 0;
   let outlineOpen = $state(true);
 
   const prompt = $derived(store.prompt);
@@ -84,25 +82,6 @@
       mode = 'visual';
     }
   });
-
-  $effect(() => {
-    const signal = editor.scrollSignal;
-    if (signal.seq === 0 || signal.source !== 'editor') return;
-    const container = scrollEl;
-    if (!container) return;
-    const max = container.scrollHeight - container.clientHeight;
-    if (max <= 0) return;
-    ignoreScrollUntil = Date.now() + 120;
-    container.scrollTop = signal.ratio * max;
-  });
-
-  function onPreviewScroll(event: Event) {
-    if (Date.now() < ignoreScrollUntil) return;
-    const container = event.currentTarget as HTMLDivElement;
-    const max = container.scrollHeight - container.clientHeight;
-    if (max <= 0) return;
-    editor.emitScroll('preview', container.scrollTop / max);
-  }
 
   onDestroy(() => {
     if (timer) clearTimeout(timer);
@@ -327,14 +306,14 @@
               </ul>
             </nav>
           {/if}
-          <div class="reading" bind:this={scrollEl} onscroll={onPreviewScroll} use:copyCodes>
+          <div class="reading" use:copyCodes>
             <div class="doc" bind:this={docEl}>
               {@html html}
             </div>
           </div>
         </div>
       {:else if kind === 'txt'}
-        <div class="reading reading--plain" bind:this={scrollEl} onscroll={onPreviewScroll}>
+        <div class="reading reading--plain">
           {#if content}
             <pre class="plain-text">{content}</pre>
           {:else}
@@ -344,7 +323,7 @@
           {/if}
         </div>
       {:else if mode === 'code'}
-        <div class="code-scroll" bind:this={scrollEl} onscroll={onPreviewScroll}>
+        <div class="code-scroll">
           <CodeView code={content} language={info.language} />
         </div>
       {:else if kind === 'csv'}

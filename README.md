@@ -44,9 +44,9 @@ Diferente de editores que dependem da internet, tudo fica no seu computador: seu
 - **Projetos e arquivos** — árvore por projeto, abas de trabalho, renomear, excluir, mover e buscar;
 - **Anexos** — texto, imagem, PDF, áudio e vídeo (até 50 MB), além de **DOCX, XLSX, EPUB e ZIP** com prévia legível; arraste, solte ou cole arquivos, com miniatura na barra lateral e referência por `@`;
 - **Busca e substituição** — localizar e substituir (`Ctrl+F` / `Ctrl+H`) com contagem de ocorrências e diferença entre maiúsculas, busca em todos os arquivos do projeto (`Ctrl+Shift+F`), ir para linha (`Ctrl+G`), formatar documento (`Alt+Shift+F`) e duplicar/mover linhas;
-- **Biblioteca de APIs, IDEs e sites** — cadastre provedores (URL, chave local e modelos), IDEs e sites, com abertura rápida no navegador;
+- **Bibliotecas** — anexos, pastas de referência, APIs, IDEs e sites reunidos em uma seção com grupos que podem ser recolhidos e expandidos;
 - **Quadro de tarefas (kanban)** — post-its arrastáveis entre *A fazer*, *Em andamento* e *Concluído*;
-- **Quadro livre (tela infinita)** — rascunhos à mão livre com lápis, caneta, marcador, marca-texto e borracha, formas geométricas (linha, seta, retângulo, elipse, triângulo e losango), imagens por arquivo, arraste ou colagem, pan/zoom, redimensionamento, atalhos, desfazer/refazer e menu de contexto;
+- **Quadro livre (tela infinita)** — rascunhos à mão livre com lápis, caneta, marcador, marca-texto e borracha, formas geométricas e blocos de diagrama com cores de borda e preenchimento separadas, textos editáveis (fonte, tamanho, negrito e alinhamento), setas ligadas aos blocos, imagens por arquivo, arraste ou colagem, grade de linhas e colunas, ímã de alinhamento, redimensionamento proporcional com `Shift`, pan/zoom, exportação em PNG, atalhos, desfazer/refazer e menu de contexto;
 - **Notas e lembretes** — folhas pautadas com cor de papel e data/hora de lembrete;
 - **Sugestões de palavras** — o editor aprende as palavras mais usadas em `word-frequency.json` e autocompleta enquanto você digita (`↑`/`↓` navegam, `Tab` aceita, `Esc` fecha);
 - **Arquivos por projeto** — cada projeto ganha uma pasta em `projects/` com os arquivos de texto, notas em Markdown, `projeto.json` e versões anteriores em `historico/`;

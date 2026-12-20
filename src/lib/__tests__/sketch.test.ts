@@ -1,12 +1,19 @@
 import { describe, expect, it } from 'vitest';
 import {
   clampZoom,
+  createDiagramItem,
   createShapeItem,
   createStrokeItem,
+  createTextItem,
+  gridStepForZoom,
   hitSketchItem,
   normalizeSketch,
+  resolveArrowEndpoints,
   resizeSketchItem,
+  resizeSketchItemKeepingFont,
   sketchBounds,
+  snapMove,
+  snapPointToGrid,
 } from '../sketch';
 import type { SketchItem } from '../types';
 
@@ -16,8 +23,220 @@ describe('sketch', () => {
   it('normaliza backups antigos sem o campo do quadro', () => {
     expect(normalizeSketch(undefined)).toEqual({
       items: [],
-      view: { x: 0, y: 0, zoom: 1 },
+      view: { x: 0, y: 0, zoom: 1, grid: false, snap: true },
     });
+  });
+
+  it('preserva texto, diagrama, preenchimento e preferências de grade', () => {
+    const board = normalizeSketch({
+      view: { x: 0, y: 0, zoom: 1, grid: true, snap: false },
+      items: [
+        {
+          type: 'text',
+          id: 't1',
+          x: 0,
+          y: 0,
+          w: 200,
+          h: 30,
+          color: '#222222',
+          width: 0,
+          opacity: 1,
+          fill: false,
+          text: 'Olá',
+          fontSize: 22,
+          fontWeight: 700,
+          align: 'center',
+        },
+        {
+          type: 'diagram',
+          id: 'd1',
+          x: 10,
+          y: 10,
+          w: 160,
+          h: 56,
+          color: '#222222',
+          fillColor: '#dbe9df',
+          width: 2,
+          opacity: 1,
+          fill: true,
+          text: 'Início',
+        },
+        {
+          type: 'rect',
+          x: 0,
+          y: 0,
+          w: 50,
+          h: 50,
+          color: '#222222',
+          fillColor: '#ffeeaa',
+          width: 3,
+          opacity: 1,
+          fill: true,
+        },
+      ],
+    });
+    expect(board.view).toEqual({ x: 0, y: 0, zoom: 1, grid: true, snap: false });
+    expect(board.items).toHaveLength(3);
+    expect(board.items[0]).toMatchObject({
+      type: 'text',
+      text: 'Olá',
+      fontSize: 22,
+      fontWeight: 700,
+      align: 'center',
+    });
+    expect(board.items[1]).toMatchObject({
+      type: 'diagram',
+      fillColor: '#dbe9df',
+      align: 'center',
+      fontSize: 14,
+    });
+    expect(board.items[2].fillColor).toBe('#ffeeaa');
+  });
+
+  it('cria texto e bloco de diagrama com dimensões válidas', () => {
+    const text = createTextItem(
+      'Rascunho',
+      { x: 40, y: 50 },
+      { color: '#111111', fontSize: 20, fontWeight: 600, align: 'right' },
+    );
+    expect(text).toMatchObject({ type: 'text', x: 40, y: 50, w: 220, text: 'Rascunho' });
+    expect(text.h).toBeGreaterThan(20);
+
+    const node = createDiagramItem({ x: 300, y: 200 }, 20, 10, {
+      color: '#111111',
+      width: 2,
+      fill: true,
+      fillColor: '#ffffff',
+    }, 'Etapa');
+    expect(node.w).toBe(80);
+    expect(node.h).toBe(44);
+    expect(node.x).toBe(260);
+    expect(node.type).toBe('diagram');
+  });
+
+  it('redimensiona mantendo proporção com Shift', () => {
+    const item: SketchItem = {
+      id: 'r',
+      type: 'rect',
+      x: 0,
+      y: 0,
+      w: 100,
+      h: 50,
+      color: '#000',
+      width: 2,
+      opacity: 1,
+      fill: false,
+    };
+    const proportional = resizeSketchItem(item, 'se', 100, 0, 0.5, true);
+    expect(proportional.w).toBe(200);
+    expect(proportional.h).toBe(100);
+
+    const corner = resizeSketchItem(item, 'nw', -50, 0, 0.5, true);
+    expect(corner.x + corner.w).toBeCloseTo(100);
+    expect(corner.y + corner.h).toBeCloseTo(50);
+    expect(corner.w / corner.h).toBeCloseTo(2);
+
+    const free = resizeSketchItem(item, 'se', 100, 0);
+    expect(free).toMatchObject({ w: 200, h: 50 });
+  });
+
+  it('escala a fonte ao redimensionar texto com proporção', () => {
+    const text: SketchItem = {
+      id: 't',
+      type: 'text',
+      x: 0,
+      y: 0,
+      w: 220,
+      h: 27,
+      color: '#000',
+      width: 0,
+      opacity: 1,
+      fill: false,
+      text: 'Oi',
+      fontSize: 20,
+      fontWeight: 400,
+      align: 'left',
+    };
+    const scaled = resizeSketchItemKeepingFont(text, 'se', 220, 27);
+    expect(scaled.w).toBeCloseTo(440);
+    expect(scaled.h).toBeCloseTo(54);
+    expect(scaled.fontSize).toBeCloseTo(40);
+  });
+
+  it('liga setas aos blocos do diagrama e acompanha o movimento', () => {
+    const a = createDiagramItem({ x: 100, y: 100 }, 120, 50, style, 'A');
+    const b = createDiagramItem({ x: 400, y: 100 }, 120, 50, style, 'B');
+    const arrow = createShapeItem(
+      'arrow',
+      { x: a.x + a.w / 2, y: a.y + a.h / 2 },
+      { x: b.x + b.w / 2, y: b.y + b.h / 2 },
+      style,
+    ) as SketchItem;
+    arrow.fromId = a.id;
+    arrow.toId = b.id;
+    const moved = { ...b, y: b.y + 100 };
+    const endpoints = resolveArrowEndpoints(arrow, [a, moved, arrow]);
+    expect(endpoints).not.toBeNull();
+    expect(endpoints![0].x).toBeCloseTo(a.x + a.w, 1);
+    expect(endpoints![1].x).toBeCloseTo(moved.x, 1);
+    expect(endpoints![1].y).toBeGreaterThanOrEqual(moved.y);
+    expect(endpoints![1].y).toBeLessThanOrEqual(moved.y + moved.h);
+    const midpoint = {
+      x: (endpoints![0].x + endpoints![1].x) / 2,
+      y: (endpoints![0].y + endpoints![1].y) / 2,
+    };
+    expect(hitSketchItem(arrow, midpoint, 1, [a, moved, arrow])).toBe(true);
+  });
+
+  it('encaixa itens nas bordas/centros de outros e na grade', () => {
+    const anchor: SketchItem = {
+      id: 'anchor',
+      type: 'rect',
+      x: 100,
+      y: 100,
+      w: 100,
+      h: 100,
+      color: '#000',
+      width: 2,
+      opacity: 1,
+      fill: false,
+    };
+    const moving: SketchItem = {
+      id: 'moving',
+      type: 'rect',
+      x: 300,
+      y: 300,
+      w: 100,
+      h: 100,
+      color: '#000',
+      width: 2,
+      opacity: 1,
+      fill: false,
+    };
+    const snapped = snapMove(moving, -194, -195, [anchor, moving], moving.id, 8, null);
+    expect(snapped.dx).toBe(-200);
+    expect(snapped.dy).toBe(-200);
+    expect(snapped.guideX).toBe(100);
+    expect(snapped.guideY).toBe(100);
+
+    const gridSnapped = snapMove(
+      { x: 22, y: 10, w: 40, h: 20 },
+      0,
+      0,
+      [],
+      undefined,
+      8,
+      24,
+    );
+    expect(gridSnapped.dx).toBe(2);
+    expect(gridSnapped.dy).toBe(-6);
+    expect(snapPointToGrid({ x: 47, y: 25 }, 24)).toEqual({ x: 48, y: 24 });
+  });
+
+  it('mantém o passo da grade legível em qualquer zoom', () => {
+    expect(gridStepForZoom(1)).toBeGreaterThanOrEqual(12);
+    expect(gridStepForZoom(0.1) * 0.1).toBeGreaterThanOrEqual(12);
+    expect(gridStepForZoom(4) * 4).toBeLessThanOrEqual(64);
   });
 
   it('descarta itens inválidos e preserva os válidos', () => {

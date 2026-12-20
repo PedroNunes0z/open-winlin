@@ -19,19 +19,22 @@
     KeyRound,
     LayoutGrid,
     Pencil,
-    PenLine,
     Plus,
+    RefreshCw,
     Search,
+    Shapes,
     Sparkles,
     StickyNote,
     Terminal,
     Trash2,
+    X,
   } from '@lucide/svelte';
   import { tick } from 'svelte';
   import { clickOutside } from '$lib/actions';
   import { fileKind, stripFileExtension } from '$lib/formats';
   import { modals, type LibraryKind } from '$lib/modals.svelte';
-  import { openExternal, normalizeExternalUrl, revealProjectFolder } from '$lib/native';
+  import { openExternal, normalizeExternalUrl, pickFolderPath, revealPath, revealProjectFolder } from '$lib/native';
+  import { folderLabels } from '$lib/normalize';
   import { skills } from '$lib/skills.svelte';
   import { store } from '$lib/workspace.svelte';
   import { formatBytes } from '$lib/utils';
@@ -39,7 +42,6 @@
   import type { PromptOutlineRow } from '$lib/prompt-tree';
   import AttachmentThumb from './AttachmentThumb.svelte';
   import FileKindIcon from './FileKindIcon.svelte';
-  import SidebarReferenceFolders from './SidebarReferenceFolders.svelte';
   import SidebarTrash from './SidebarTrash.svelte';
   import ContextMenu from './ui/ContextMenu.svelte';
   import type { ContextMenuItem } from './ui/ContextMenu.svelte';
@@ -53,7 +55,51 @@
   let filterOpen = $state(false);
   let sortMode = $state<'name' | 'recent'>('name');
 
+  const SIDEBAR_COLLAPSED_KEY = 'winlin:sidebar:collapsed';
+
+  function loadCollapsedGroups(): Record<string, boolean> {
+    try {
+      const raw = localStorage.getItem(SIDEBAR_COLLAPSED_KEY);
+      if (!raw) return {};
+      const parsed: unknown = JSON.parse(raw);
+      return parsed && typeof parsed === 'object' ? (parsed as Record<string, boolean>) : {};
+    } catch {
+      return {};
+    }
+  }
+
+  let collapsedGroups = $state<Record<string, boolean>>(loadCollapsedGroups());
+
+  function groupCollapsed(id: string): boolean {
+    return collapsedGroups[id] === true;
+  }
+
+  function toggleGroup(id: string): void {
+    const next = { ...collapsedGroups, [id]: !groupCollapsed(id) };
+    collapsedGroups = next;
+    try {
+      localStorage.setItem(SIDEBAR_COLLAPSED_KEY, JSON.stringify(next));
+    } catch {
+      /* Preferência só vale para esta sessão se o armazenamento falhar. */
+    }
+  }
+
   const project = $derived(store.project);
+
+  const referenceFolders = $derived.by(() => {
+    const folders = project.folders;
+    const labels = folderLabels(folders);
+    return folders.map((folder, index) => ({
+      path: folder.path,
+      label: labels[index],
+      count: folder.files.length,
+    }));
+  });
+
+  async function pickReferenceFolder(): Promise<void> {
+    const folder = await pickFolderPath();
+    if (folder) await store.addFolder(folder);
+  }
 
   /* ---------------- árvore de arquivos ---------------- */
 
@@ -514,7 +560,7 @@
       data-active={store.view === 'sketch'}
       onclick={() => (store.view = 'sketch')}
     >
-      <PenLine size={14} strokeWidth={1.7} />
+      <Shapes size={14} strokeWidth={1.7} />
       <span>Quadro</span>
       <span class="nav-count">{project.sketch.items.length}</span>
     </button>
@@ -756,68 +802,21 @@
       {/if}
     </section>
 
-    <SidebarReferenceFolders />
-
-    <section
-      class="group group--drop"
-      role="group"
-      aria-label="Anexos"
-      data-drop={dragDepth > 0}
-      ondragenter={onDragEnter}
-      ondragover={onDragOver}
-      ondragleave={onDragLeave}
-      ondrop={onDrop}
-    >
+    <section class="group" aria-label="Bibliotecas">
       <div class="group-head">
-        <span class="group-label">Anexos</span>
         <button
           type="button"
-          class="icon-btn"
-          title="Anexar arquivos"
-          onclick={() => void store.addAttachmentsFromDisk()}
+          class="group-toggle"
+          aria-expanded={!groupCollapsed('bibliotecas')}
+          onclick={() => toggleGroup('bibliotecas')}
         >
-          <Plus size={13} strokeWidth={2} />
+          {#if groupCollapsed('bibliotecas')}
+            <ChevronRight size={11} strokeWidth={1.9} />
+          {:else}
+            <ChevronDown size={11} strokeWidth={1.9} />
+          {/if}
+          <span class="group-label">Bibliotecas</span>
         </button>
-      </div>
-      {#if project.attachments.length === 0}
-        <p class="empty-hint">
-          Arraste arquivos para cá, cole uma imagem com <kbd>Ctrl</kbd>+<kbd>V</kbd> ou use o botão +.
-        </p>
-      {/if}
-      {#if dragDepth > 0}
-        <div class="drop-hint" aria-hidden="true">Solte para anexar</div>
-      {/if}
-      <ul class="list">
-        {#each project.attachments as attachment (attachment.id)}
-          <li class="row" data-active={store.activeAttachmentId === attachment.id && store.view === 'attachment'}>
-            <button
-              type="button"
-              class="row-main"
-              onclick={() => store.openAttachment(attachment.id)}
-              title={`${attachment.name} · ${formatBytes(attachment.size)}`}
-            >
-              <AttachmentThumb {attachment} size={24} />
-              <span class="row-name">{attachment.name}</span>
-            </button>
-            <div class="row-actions">
-              <button
-                type="button"
-                class="icon-btn"
-                title="Remover"
-                onclick={() =>
-                  modals.askDeleteAttachment(attachment.name, () => store.deleteAttachment(attachment.id))}
-              >
-                <Trash2 size={12} strokeWidth={1.7} />
-              </button>
-            </div>
-          </li>
-        {/each}
-      </ul>
-    </section>
-
-    <section class="group">
-      <div class="group-head">
-        <span class="group-label">Biblioteca</span>
         <div class="library-anchor">
           <button
             type="button"
@@ -851,88 +850,284 @@
         </div>
       </div>
 
-      <div class="library-head">
-        <KeyRound size={12} strokeWidth={1.7} />
-        <span>APIs</span>
-        <button type="button" class="mini-add" onclick={() => (modals.library = { kind: 'api' })}>+</button>
-      </div>
-      <ul class="list list--tight">
-        {#each project.apis as api (api.id)}
-          <li class="row">
+      {#if !groupCollapsed('bibliotecas')}
+        <div
+          class="subgroup group--drop"
+          role="group"
+          aria-label="Anexos"
+          data-drop={dragDepth > 0}
+          ondragenter={onDragEnter}
+          ondragover={onDragOver}
+          ondragleave={onDragLeave}
+          ondrop={onDrop}
+        >
+          <div class="library-head">
             <button
               type="button"
-              class="row-main"
-              title={api.baseUrl || api.provider}
-              onclick={() => openLink(api.siteUrl || api.baseUrl, api.provider)}
+              class="group-toggle"
+              aria-expanded={!groupCollapsed('anexos')}
+              onclick={() => toggleGroup('anexos')}
             >
-              <span class="row-name">{api.provider}</span>
-              <span class="row-out"><ExternalLink size={11} strokeWidth={1.6} /></span>
+              {#if groupCollapsed('anexos')}
+                <ChevronRight size={11} strokeWidth={1.9} />
+              {:else}
+                <ChevronDown size={11} strokeWidth={1.9} />
+              {/if}
+              <span>Anexos</span>
             </button>
-            <div class="row-actions">
-              <button
-                type="button"
-                class="icon-btn"
-                title="Remover"
-                onclick={() => store.removeLibraryItem('api', api.id)}
-              >
-                <Trash2 size={12} strokeWidth={1.7} />
-              </button>
-            </div>
-          </li>
-        {/each}
-      </ul>
+            <span class="sub-count">{project.attachments.length}</span>
+            <button
+              type="button"
+              class="mini-add"
+              title="Anexar arquivos"
+              aria-label="Anexar arquivos"
+              onclick={() => void store.addAttachmentsFromDisk()}
+            >
+              +
+            </button>
+          </div>
+          {#if dragDepth > 0}
+            <div class="drop-hint" aria-hidden="true">Solte para anexar</div>
+          {/if}
+          {#if !groupCollapsed('anexos')}
+            {#if project.attachments.length === 0}
+              <p class="empty-hint empty-hint--sub">
+                Arraste arquivos para cá, cole uma imagem com <kbd>Ctrl</kbd>+<kbd>V</kbd> ou use o botão +.
+              </p>
+            {/if}
+            <ul class="list list--sub">
+              {#each project.attachments as attachment (attachment.id)}
+                <li class="row" data-active={store.activeAttachmentId === attachment.id && store.view === 'attachment'}>
+                  <button
+                    type="button"
+                    class="row-main"
+                    onclick={() => store.openAttachment(attachment.id)}
+                    title={`${attachment.name} · ${formatBytes(attachment.size)}`}
+                  >
+                    <AttachmentThumb {attachment} size={24} />
+                    <span class="row-name">{attachment.name}</span>
+                  </button>
+                  <div class="row-actions">
+                    <button
+                      type="button"
+                      class="icon-btn"
+                      title="Remover"
+                      onclick={() =>
+                        modals.askDeleteAttachment(attachment.name, () => store.deleteAttachment(attachment.id))}
+                    >
+                      <Trash2 size={12} strokeWidth={1.7} />
+                    </button>
+                  </div>
+                </li>
+              {/each}
+            </ul>
+          {/if}
+        </div>
 
-      <div class="library-head">
-        <Terminal size={12} strokeWidth={1.7} />
-        <span>IDEs</span>
-        <button type="button" class="mini-add" onclick={() => (modals.library = { kind: 'ide' })}>+</button>
-      </div>
-      <ul class="list list--tight">
-        {#each project.ides as ide (ide.id)}
-          <li class="row">
-            <button type="button" class="row-main" title={ide.siteUrl} onclick={() => openLink(ide.siteUrl, ide.name)}>
-              <span class="row-name">{ide.name}</span>
-              <span class="row-out"><ExternalLink size={11} strokeWidth={1.6} /></span>
+        <div class="subgroup" role="group" aria-label="Pastas de referência">
+          <div class="library-head">
+            <button
+              type="button"
+              class="group-toggle"
+              aria-expanded={!groupCollapsed('pastas')}
+              onclick={() => toggleGroup('pastas')}
+            >
+              {#if groupCollapsed('pastas')}
+                <ChevronRight size={11} strokeWidth={1.9} />
+              {:else}
+                <ChevronDown size={11} strokeWidth={1.9} />
+              {/if}
+              <span>Pastas de referência</span>
             </button>
-            <div class="row-actions">
-              <button
-                type="button"
-                class="icon-btn"
-                title="Remover"
-                onclick={() => store.removeLibraryItem('ide', ide.id)}
-              >
-                <Trash2 size={12} strokeWidth={1.7} />
-              </button>
-            </div>
-          </li>
-        {/each}
-      </ul>
+            <span class="sub-count">{referenceFolders.length}</span>
+            <button
+              type="button"
+              class="mini-add"
+              title="Adicionar pasta de referência para usar com @"
+              aria-label="Adicionar pasta de referência"
+              onclick={() => void pickReferenceFolder()}
+            >
+              +
+            </button>
+          </div>
+          {#if !groupCollapsed('pastas')}
+            {#if referenceFolders.length === 0}
+              <p class="empty-hint empty-hint--sub">
+                Adicione pastas do computador para mencionar os arquivos delas com <kbd>@</kbd>.
+              </p>
+            {:else}
+              <ul class="list list--sub">
+                {#each referenceFolders as refFolder (refFolder.path)}
+                  <li class="row">
+                    <button
+                      type="button"
+                      class="row-main"
+                      title={`${refFolder.path} (${refFolder.count} ${refFolder.count === 1 ? 'arquivo' : 'arquivos'})`}
+                      onclick={() => void revealPath(refFolder.path)}
+                    >
+                      <span class="row-icon"><FolderOpen size={13} strokeWidth={1.7} /></span>
+                      <span class="row-name">{refFolder.label}</span>
+                      <span class="ref-count">{refFolder.count}</span>
+                    </button>
+                    <div class="row-actions">
+                      <button
+                        type="button"
+                        class="icon-btn"
+                        title={`Atualizar os arquivos de ${refFolder.label}`}
+                        onclick={() => void store.refreshFolder(refFolder.path)}
+                      >
+                        <RefreshCw size={12} strokeWidth={1.7} />
+                      </button>
+                      <button
+                        type="button"
+                        class="icon-btn danger"
+                        title={`Remover ${refFolder.label} do projeto`}
+                        onclick={() => store.removeFolder(refFolder.path)}
+                      >
+                        <X size={12} strokeWidth={1.7} />
+                      </button>
+                    </div>
+                  </li>
+                {/each}
+              </ul>
+            {/if}
+          {/if}
+        </div>
 
-      <div class="library-head">
-        <Globe size={12} strokeWidth={1.7} />
-        <span>WebSites</span>
-        <button type="button" class="mini-add" onclick={() => (modals.library = { kind: 'website' })}>+</button>
-      </div>
-      <ul class="list list--tight">
-        {#each project.websites as site (site.id)}
-          <li class="row">
-            <button type="button" class="row-main" title={site.siteUrl} onclick={() => openLink(site.siteUrl, site.name)}>
-              <span class="row-name">{site.name}</span>
-              <span class="row-out"><ExternalLink size={11} strokeWidth={1.6} /></span>
+        <div class="subgroup" role="group" aria-label="APIs">
+          <div class="library-head">
+            <button
+              type="button"
+              class="group-toggle"
+              aria-expanded={!groupCollapsed('apis')}
+              onclick={() => toggleGroup('apis')}
+            >
+              {#if groupCollapsed('apis')}
+                <ChevronRight size={11} strokeWidth={1.9} />
+              {:else}
+                <ChevronDown size={11} strokeWidth={1.9} />
+              {/if}
+              <KeyRound size={12} strokeWidth={1.7} />
+              <span>APIs</span>
             </button>
-            <div class="row-actions">
-              <button
-                type="button"
-                class="icon-btn"
-                title="Remover"
-                onclick={() => store.removeLibraryItem('website', site.id)}
-              >
-                <Trash2 size={12} strokeWidth={1.7} />
-              </button>
-            </div>
-          </li>
-        {/each}
-      </ul>
+            <span class="sub-count">{project.apis.length}</span>
+            <button type="button" class="mini-add" title="Adicionar API" onclick={() => (modals.library = { kind: 'api' })}>+</button>
+          </div>
+          {#if !groupCollapsed('apis')}
+            <ul class="list list--sub">
+              {#each project.apis as api (api.id)}
+                <li class="row">
+                  <button
+                    type="button"
+                    class="row-main"
+                    title={api.baseUrl || api.provider}
+                    onclick={() => openLink(api.siteUrl || api.baseUrl, api.provider)}
+                  >
+                    <span class="row-name">{api.provider}</span>
+                    <span class="row-out"><ExternalLink size={11} strokeWidth={1.6} /></span>
+                  </button>
+                  <div class="row-actions">
+                    <button
+                      type="button"
+                      class="icon-btn"
+                      title="Remover"
+                      onclick={() => store.removeLibraryItem('api', api.id)}
+                    >
+                      <Trash2 size={12} strokeWidth={1.7} />
+                    </button>
+                  </div>
+                </li>
+              {/each}
+            </ul>
+          {/if}
+        </div>
+
+        <div class="subgroup" role="group" aria-label="IDEs">
+          <div class="library-head">
+            <button
+              type="button"
+              class="group-toggle"
+              aria-expanded={!groupCollapsed('ides')}
+              onclick={() => toggleGroup('ides')}
+            >
+              {#if groupCollapsed('ides')}
+                <ChevronRight size={11} strokeWidth={1.9} />
+              {:else}
+                <ChevronDown size={11} strokeWidth={1.9} />
+              {/if}
+              <Terminal size={12} strokeWidth={1.7} />
+              <span>IDEs</span>
+            </button>
+            <span class="sub-count">{project.ides.length}</span>
+            <button type="button" class="mini-add" title="Adicionar IDE" onclick={() => (modals.library = { kind: 'ide' })}>+</button>
+          </div>
+          {#if !groupCollapsed('ides')}
+            <ul class="list list--sub">
+              {#each project.ides as ide (ide.id)}
+                <li class="row">
+                  <button type="button" class="row-main" title={ide.siteUrl} onclick={() => openLink(ide.siteUrl, ide.name)}>
+                    <span class="row-name">{ide.name}</span>
+                    <span class="row-out"><ExternalLink size={11} strokeWidth={1.6} /></span>
+                  </button>
+                  <div class="row-actions">
+                    <button
+                      type="button"
+                      class="icon-btn"
+                      title="Remover"
+                      onclick={() => store.removeLibraryItem('ide', ide.id)}
+                    >
+                      <Trash2 size={12} strokeWidth={1.7} />
+                    </button>
+                  </div>
+                </li>
+              {/each}
+            </ul>
+          {/if}
+        </div>
+
+        <div class="subgroup" role="group" aria-label="WebSites">
+          <div class="library-head">
+            <button
+              type="button"
+              class="group-toggle"
+              aria-expanded={!groupCollapsed('websites')}
+              onclick={() => toggleGroup('websites')}
+            >
+              {#if groupCollapsed('websites')}
+                <ChevronRight size={11} strokeWidth={1.9} />
+              {:else}
+                <ChevronDown size={11} strokeWidth={1.9} />
+              {/if}
+              <Globe size={12} strokeWidth={1.7} />
+              <span>WebSites</span>
+            </button>
+            <span class="sub-count">{project.websites.length}</span>
+            <button type="button" class="mini-add" title="Adicionar site" onclick={() => (modals.library = { kind: 'website' })}>+</button>
+          </div>
+          {#if !groupCollapsed('websites')}
+            <ul class="list list--sub">
+              {#each project.websites as site (site.id)}
+                <li class="row">
+                  <button type="button" class="row-main" title={site.siteUrl} onclick={() => openLink(site.siteUrl, site.name)}>
+                    <span class="row-name">{site.name}</span>
+                    <span class="row-out"><ExternalLink size={11} strokeWidth={1.6} /></span>
+                  </button>
+                  <div class="row-actions">
+                    <button
+                      type="button"
+                      class="icon-btn"
+                      title="Remover"
+                      onclick={() => store.removeLibraryItem('website', site.id)}
+                    >
+                      <Trash2 size={12} strokeWidth={1.7} />
+                    </button>
+                  </div>
+                </li>
+              {/each}
+            </ul>
+          {/if}
+        </div>
+      {/if}
     </section>
     <SidebarTrash />
   </div>
@@ -1234,10 +1429,6 @@
     gap: 1px;
   }
 
-  .list--tight {
-    margin-bottom: 6px;
-  }
-
   .row {
     display: flex;
     align-items: center;
@@ -1339,17 +1530,81 @@
     color: var(--muted-foreground);
   }
 
+  .group-head > .group-toggle {
+    flex: 1;
+  }
+
+  .group-toggle {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    flex: 1;
+    min-width: 0;
+    height: 22px;
+    color: inherit;
+    font: inherit;
+    text-align: left;
+  }
+
+  .group-toggle:hover {
+    color: var(--foreground);
+  }
+
+  .group-toggle :global(svg) {
+    flex: none;
+  }
+
   .library-head {
     display: flex;
     align-items: center;
     gap: 6px;
-    margin: 8px 6px 2px;
+    margin: 6px 6px 2px;
     font-size: 11px;
     color: var(--muted-foreground);
   }
 
+  .library-head .group-toggle {
+    height: 18px;
+    gap: 4px;
+  }
+
   .library-head span {
     flex: 1;
+  }
+
+  .library-head .sub-count {
+    flex: none;
+    font-family: var(--font-mono);
+    font-size: 9.5px;
+    color: var(--muted-foreground);
+    opacity: 0.8;
+  }
+
+  .subgroup {
+    display: flex;
+    flex-direction: column;
+  }
+
+  .list--sub {
+    margin: 0 0 4px 13px;
+    padding-left: 6px;
+    border-left: 1px solid var(--border);
+  }
+
+  .empty-hint--sub {
+    margin: 2px 6px 6px 19px;
+    font-size: 11px;
+  }
+
+  .ref-count {
+    flex: none;
+    font-family: var(--font-mono);
+    font-size: 10px;
+    color: var(--muted-foreground);
+  }
+
+  .icon-btn.danger:hover {
+    color: var(--destructive);
   }
 
   .mini-add {

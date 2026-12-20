@@ -4,6 +4,7 @@ import type {
   SketchItem,
   SketchItemType,
   SketchPoint,
+  SketchTextAlign,
   SketchView,
 } from './types';
 import { uid } from './utils';
@@ -14,8 +15,13 @@ export interface SketchStyle {
   color: string;
   width: number;
   fill: boolean;
+  fillColor?: string;
   opacity?: number;
 }
+
+export const SKETCH_FONT = "'IBM Plex Sans', 'Segoe UI', system-ui, sans-serif";
+export const SKETCH_LINE_HEIGHT = 1.35;
+export const GRID_BASE = 24;
 
 const ITEM_TYPES: SketchItemType[] = [
   'stroke',
@@ -26,9 +32,12 @@ const ITEM_TYPES: SketchItemType[] = [
   'triangle',
   'diamond',
   'image',
+  'text',
+  'diagram',
 ];
 
 const BRUSHES: SketchBrush[] = ['pencil', 'pen', 'marker', 'highlighter'];
+const ALIGNS: SketchTextAlign[] = ['left', 'center', 'right'];
 
 export const MIN_ZOOM = 0.1;
 export const MAX_ZOOM = 4;
@@ -41,7 +50,7 @@ export const BRUSH_STYLE: Record<SketchBrush, { widthMul: number; opacity: numbe
 };
 
 export function emptySketchView(): SketchView {
-  return { x: 0, y: 0, zoom: 1 };
+  return { x: 0, y: 0, zoom: 1, grid: false, snap: true };
 }
 
 export function emptySketchBoard(): SketchBoard {
@@ -66,6 +75,8 @@ export function normalizeSketch(raw: unknown): SketchBoard {
     x: finite(rawView.x),
     y: finite(rawView.y),
     zoom: clampZoom(finite(rawView.zoom, 1) || 1),
+    grid: Boolean(rawView.grid),
+    snap: rawView.snap === undefined ? true : Boolean(rawView.snap),
   };
 
   const items: SketchItem[] = [];
@@ -80,7 +91,10 @@ export function normalizeSketch(raw: unknown): SketchBoard {
     const color = typeof rawItem.color === 'string' && rawItem.color.trim()
       ? rawItem.color.trim()
       : '#1f2933';
-    const width = clamp(finite(rawItem.width, 4) || 4, 1, 64);
+    const fillColor = typeof rawItem.fillColor === 'string' && rawItem.fillColor.trim()
+      ? rawItem.fillColor.trim()
+      : undefined;
+    const width = clamp(finite(rawItem.width, 4) || 4, 0, 64);
     const opacity = clamp(finite(rawItem.opacity, 1), 0, 1);
     const brush = BRUSHES.includes(rawItem.brush as SketchBrush)
       ? (rawItem.brush as SketchBrush)
@@ -89,6 +103,12 @@ export function normalizeSketch(raw: unknown): SketchBoard {
       ? rawItem.points.filter((point): point is number => typeof point === 'number' && Number.isFinite(point))
       : undefined;
     const src = typeof rawItem.src === 'string' ? rawItem.src : '';
+    const text = typeof rawItem.text === 'string' ? rawItem.text : undefined;
+    const align = ALIGNS.includes(rawItem.align as SketchTextAlign)
+      ? (rawItem.align as SketchTextAlign)
+      : undefined;
+    const fromId = typeof rawItem.fromId === 'string' && rawItem.fromId ? rawItem.fromId : undefined;
+    const toId = typeof rawItem.toId === 'string' && rawItem.toId ? rawItem.toId : undefined;
 
     if (type === 'stroke') {
       if (!points || points.length < 2 || points.length % 2 !== 0) continue;
@@ -106,12 +126,23 @@ export function normalizeSketch(raw: unknown): SketchBoard {
       w: Math.max(0, finite(rawItem.w)),
       h: Math.max(0, finite(rawItem.h)),
       color,
+      ...(fillColor ? { fillColor } : {}),
       width,
       opacity,
       fill: Boolean(rawItem.fill),
       ...(brush ? { brush } : {}),
       ...(points && points.length ? { points } : {}),
       ...(src ? { src } : {}),
+      ...(text !== undefined ? { text } : {}),
+      ...(type === 'text' || type === 'diagram'
+        ? {
+            fontSize: clamp(finite(rawItem.fontSize, type === 'text' ? 16 : 14) || 16, 6, 400),
+            fontWeight: clamp(Math.round(finite(rawItem.fontWeight, type === 'text' ? 400 : 500)), 100, 900),
+            align: align ?? (type === 'diagram' ? 'center' : 'left'),
+          }
+        : {}),
+      ...(fromId ? { fromId } : {}),
+      ...(toId ? { toId } : {}),
     });
   }
 
@@ -196,7 +227,7 @@ export function createStrokeItem(
 }
 
 export function createShapeItem(
-  type: Exclude<SketchItemType, 'stroke' | 'image'>,
+  type: Exclude<SketchItemType, 'stroke' | 'image' | 'text' | 'diagram'>,
   start: SketchPoint,
   end: SketchPoint,
   style: SketchStyle,
@@ -254,9 +285,63 @@ export function createShapeItem(
     w: Math.max(Math.abs(dx), 0.01),
     h: Math.max(Math.abs(dy), 0.01),
     color: style.color,
+    ...(style.fillColor ? { fillColor: style.fillColor } : {}),
     width: style.width,
     opacity: style.opacity ?? 1,
     fill: style.fill,
+  };
+}
+
+export function createTextItem(
+  text: string,
+  at: SketchPoint,
+  style: { color: string; fontSize: number; fontWeight: number; align: SketchTextAlign },
+  width = 220,
+): SketchItem {
+  const fontSize = clamp(style.fontSize, 6, 400);
+  return {
+    id: uid('sk'),
+    type: 'text',
+    x: at.x,
+    y: at.y,
+    w: width,
+    h: fontSize * SKETCH_LINE_HEIGHT,
+    color: style.color,
+    width: 0,
+    opacity: 1,
+    fill: false,
+    text,
+    fontSize,
+    fontWeight: clamp(Math.round(style.fontWeight), 100, 900),
+    align: style.align,
+  };
+}
+
+export function createDiagramItem(
+  at: SketchPoint,
+  w: number,
+  h: number,
+  style: SketchStyle,
+  text = '',
+): SketchItem {
+  const width = Math.max(80, w);
+  const height = Math.max(44, h);
+  return {
+    id: uid('sk'),
+    type: 'diagram',
+    x: at.x - width / 2,
+    y: at.y - height / 2,
+    w: width,
+    h: height,
+    color: style.color,
+    ...(style.fillColor ? { fillColor: style.fillColor } : {}),
+    width: clamp(style.width, 1, 12),
+    opacity: style.opacity ?? 1,
+    fill: true,
+    text,
+    fontSize: 14,
+    fontWeight: 500,
+    align: 'center',
   };
 }
 
@@ -304,6 +389,7 @@ export function resizeSketchItem(
   dx: number,
   dy: number,
   minSize = 0.5,
+  keepAspect = false,
 ): SketchItem {
   let left = original.x;
   let top = original.y;
@@ -315,7 +401,51 @@ export function resizeSketchItem(
   if (handle.includes('n')) top = Math.min(top + dy, bottom - minSize);
   if (handle.includes('s')) bottom = Math.max(bottom + dy, top + minSize);
 
+  if (keepAspect && original.w > 0.001 && original.h > 0.001) {
+    const baseW = original.w;
+    const baseH = original.h;
+    const candidateW = Math.max(right - left, minSize);
+    const candidateH = Math.max(bottom - top, minSize);
+    const scaleX = candidateW / baseW;
+    const scaleY = candidateH / baseH;
+    const minScale = Math.max(minSize / baseW, minSize / baseH);
+    let scale: number;
+    if (handle === 'e' || handle === 'w') scale = scaleX;
+    else if (handle === 'n' || handle === 's') scale = scaleY;
+    else scale = Math.abs(scaleX - 1) >= Math.abs(scaleY - 1) ? scaleX : scaleY;
+    scale = Math.max(scale, minScale);
+
+    const width = baseW * scale;
+    const height = baseH * scale;
+    if (handle.includes('w')) left = original.x + baseW - width;
+    else if (handle.includes('e')) left = original.x;
+    else left = original.x + (baseW - width) / 2;
+
+    if (handle.includes('n')) top = original.y + baseH - height;
+    else if (handle.includes('s')) top = original.y;
+    else top = original.y + (baseH - height) / 2;
+
+    right = left + width;
+    bottom = top + height;
+  }
+
   return { ...original, x: left, y: top, w: right - left, h: bottom - top };
+}
+
+/** Aplica a escala de um redimensionamento de texto à fonte, mantendo o ajuste de caixa. */
+export function resizeSketchItemKeepingFont(
+  original: SketchItem,
+  handle: SketchHandle,
+  dx: number,
+  dy: number,
+  minSize = 0.5,
+): SketchItem {
+  const resized = resizeSketchItem(original, handle, dx, dy, minSize, true);
+  if (original.type !== 'text') return resized;
+  const baseH = Math.max(original.h, 0.001);
+  const scale = resized.h / baseH;
+  const fontSize = clamp((original.fontSize ?? 16) * scale, 6, 400);
+  return { ...resized, fontSize: Math.round(fontSize * 10) / 10 };
 }
 
 export function distanceToSegment(
@@ -344,13 +474,74 @@ function strokePoints(item: SketchItem): SketchPoint[] {
   return out;
 }
 
+/** Ponto da borda de um bloco na direção de `toward` (usado nas setas ligadas). */
+export function nodeAnchor(node: SketchItem, toward: SketchPoint): SketchPoint {
+  const cx = node.x + node.w / 2;
+  const cy = node.y + node.h / 2;
+  const dx = toward.x - cx;
+  const dy = toward.y - cy;
+  if (Math.abs(dx) < 0.0001 && Math.abs(dy) < 0.0001) return { x: cx, y: cy };
+  const hw = Math.max(node.w / 2, 0.01);
+  const hh = Math.max(node.h / 2, 0.01);
+  const tx = Math.abs(dx) < 0.0001 ? Infinity : hw / Math.abs(dx);
+  const ty = Math.abs(dy) < 0.0001 ? Infinity : hh / Math.abs(dy);
+  const t = Math.min(tx, ty);
+  return { x: cx + dx * t, y: cy + dy * t };
+}
+
+/** Extremidades de uma seta: ligada aos blocos do diagrama ou guardada no item. */
+export function resolveArrowEndpoints(
+  item: SketchItem,
+  items: SketchItem[] = [],
+): [SketchPoint, SketchPoint] | null {
+  const stored = strokePoints(item);
+  if (!item.fromId && !item.toId) {
+    return stored.length >= 2 ? [stored[0], stored[stored.length - 1]] : null;
+  }
+  const fromNode = item.fromId
+    ? items.find((candidate) => candidate.id === item.fromId && candidate.type === 'diagram')
+    : undefined;
+  const toNode = item.toId
+    ? items.find((candidate) => candidate.id === item.toId && candidate.type === 'diagram')
+    : undefined;
+
+  let from = stored[0] ?? (fromNode ? { x: fromNode.x + fromNode.w / 2, y: fromNode.y + fromNode.h / 2 } : null);
+  let to = stored[1] ?? (toNode ? { x: toNode.x + toNode.w / 2, y: toNode.y + toNode.h / 2 } : null);
+  if (!from || !to) return null;
+
+  if (fromNode && toNode) {
+    if (fromNode.id === toNode.id) {
+      const cx = fromNode.x + fromNode.w / 2;
+      const cy = fromNode.y + fromNode.h / 2;
+      return [
+        { x: cx, y: fromNode.y },
+        { x: fromNode.x + fromNode.w, y: cy },
+      ];
+    }
+    const fc = { x: fromNode.x + fromNode.w / 2, y: fromNode.y + fromNode.h / 2 };
+    const tc = { x: toNode.x + toNode.w / 2, y: toNode.y + toNode.h / 2 };
+    from = nodeAnchor(fromNode, tc);
+    to = nodeAnchor(toNode, fc);
+  } else if (fromNode) {
+    from = nodeAnchor(fromNode, to);
+  } else if (toNode) {
+    to = nodeAnchor(toNode, from);
+  }
+  return [from, to];
+}
+
 function allPointsEqual(points: SketchPoint[]): boolean {
   if (points.length < 2) return true;
   const first = points[0];
   return points.every((point) => Math.abs(point.x - first.x) < 0.001 && Math.abs(point.y - first.y) < 0.001);
 }
 
-export function hitSketchItem(item: SketchItem, point: SketchPoint, zoom: number): boolean {
+export function hitSketchItem(
+  item: SketchItem,
+  point: SketchPoint,
+  zoom: number,
+  items: SketchItem[] = [],
+): boolean {
   const tolerance = 8 / zoom;
   if (item.type === 'stroke') {
     const points = strokePoints(item);
@@ -367,10 +558,12 @@ export function hitSketchItem(item: SketchItem, point: SketchPoint, zoom: number
   }
 
   if (item.type === 'line' || item.type === 'arrow') {
-    const points = strokePoints(item);
-    if (points.length < 2) return false;
+    const endpoints = resolveArrowEndpoints(item, items) ?? strokePoints(item);
+    if (endpoints.length < 2) return false;
+    const from = endpoints[0];
+    const to = endpoints[1];
     const radius = Math.max(tolerance, item.width / 2 + 3 / zoom);
-    return distanceToSegment(point, points[0], points[1]) <= radius;
+    return distanceToSegment(point, from, to) <= radius;
   }
 
   const pad = Math.max(tolerance / 2, item.type === 'image' ? 0 : item.width / 2 + 2 / zoom);
@@ -384,7 +577,29 @@ export function hitSketchItem(item: SketchItem, point: SketchPoint, zoom: number
 
 export function hitTopItem(items: SketchItem[], point: SketchPoint, zoom: number): SketchItem | null {
   for (let index = items.length - 1; index >= 0; index -= 1) {
-    if (hitSketchItem(items[index], point, zoom)) return items[index];
+    if (hitSketchItem(items[index], point, zoom, items)) return items[index];
+  }
+  return null;
+}
+
+export function hitDiagramNode(
+  items: SketchItem[],
+  point: SketchPoint,
+  zoom: number,
+  excludeId?: string,
+): SketchItem | null {
+  for (let index = items.length - 1; index >= 0; index -= 1) {
+    const item = items[index];
+    if (item.type !== 'diagram' || item.id === excludeId) continue;
+    const pad = 6 / zoom;
+    if (
+      point.x >= item.x - pad &&
+      point.x <= item.x + item.w + pad &&
+      point.y >= item.y - pad &&
+      point.y <= item.y + item.h + pad
+    ) {
+      return item;
+    }
   }
   return null;
 }
@@ -396,10 +611,128 @@ export function sketchBounds(items: SketchItem[]): { x: number; y: number; w: nu
   let maxX = -Infinity;
   let maxY = -Infinity;
   for (const item of items) {
+    if (item.type === 'arrow' && (item.fromId || item.toId)) {
+      const endpoints = resolveArrowEndpoints(item, items);
+      if (!endpoints) continue;
+      for (const endpoint of endpoints) {
+        minX = Math.min(minX, endpoint.x);
+        minY = Math.min(minY, endpoint.y);
+        maxX = Math.max(maxX, endpoint.x);
+        maxY = Math.max(maxY, endpoint.y);
+      }
+      continue;
+    }
     minX = Math.min(minX, item.x);
     minY = Math.min(minY, item.y);
     maxX = Math.max(maxX, item.x + item.w);
     maxY = Math.max(maxY, item.y + item.h);
   }
+  if (!Number.isFinite(minX)) return null;
   return { x: minX, y: minY, w: maxX - minX, h: maxY - minY };
+}
+
+/** Espaçamento do grid (e do ímã) que mantém as linhas legíveis em qualquer zoom. */
+export function gridStepForZoom(zoom: number): number {
+  let step = GRID_BASE;
+  if (!Number.isFinite(zoom) || zoom <= 0) return step;
+  let guard = 0;
+  while (step * zoom < 12 && guard < 24) {
+    step *= 2;
+    guard += 1;
+  }
+  while (step * zoom > 64 && guard < 48) {
+    step /= 2;
+    guard += 1;
+  }
+  return step;
+}
+
+export interface SnapResult {
+  dx: number;
+  dy: number;
+  guideX?: number;
+  guideY?: number;
+}
+
+interface SnapCandidate {
+  delta: number;
+  guide?: number;
+}
+
+function bestCandidate(candidates: SnapCandidate[], threshold: number): SnapCandidate | null {
+  let best: SnapCandidate | null = null;
+  for (const candidate of candidates) {
+    if (Math.abs(candidate.delta) > threshold) continue;
+    if (!best || Math.abs(candidate.delta) < Math.abs(best.delta)) best = candidate;
+  }
+  return best;
+}
+
+/**
+ * Ajusta o deslocamento de um item arrastado para alinhar bordas/centros com
+ * outros itens e, quando o grid está ligado, com a grade.
+ */
+export function snapMove(
+  original: { x: number; y: number; w: number; h: number },
+  dx: number,
+  dy: number,
+  items: SketchItem[],
+  excludeId: string | undefined,
+  threshold: number,
+  gridStep: number | null,
+): SnapResult {
+  const x = original.x + dx;
+  const y = original.y + dy;
+  const movingX = [x, x + original.w / 2, x + original.w];
+  const movingY = [y, y + original.h / 2, y + original.h];
+
+  const xCandidates: SnapCandidate[] = [];
+  const yCandidates: SnapCandidate[] = [];
+
+  for (const item of items) {
+    if (item.id === excludeId) continue;
+    if (item.type === 'stroke') continue;
+    const targetsX = [item.x, item.x + item.w / 2, item.x + item.w];
+    const targetsY = [item.y, item.y + item.h / 2, item.y + item.h];
+    for (const moving of movingX) {
+      for (const target of targetsX) {
+        xCandidates.push({ delta: target - moving, guide: target });
+      }
+    }
+    for (const moving of movingY) {
+      for (const target of targetsY) {
+        yCandidates.push({ delta: target - moving, guide: target });
+      }
+    }
+  }
+
+  if (gridStep && gridStep > 0) {
+    for (const moving of [x, x + original.w]) {
+      const target = Math.round(moving / gridStep) * gridStep;
+      xCandidates.push({ delta: target - moving });
+    }
+    for (const moving of [y, y + original.h]) {
+      const target = Math.round(moving / gridStep) * gridStep;
+      yCandidates.push({ delta: target - moving });
+    }
+  }
+
+  const bestX = bestCandidate(xCandidates, threshold);
+  const bestY = bestCandidate(yCandidates, threshold);
+
+  return {
+    dx: dx + (bestX?.delta ?? 0),
+    dy: dy + (bestY?.delta ?? 0),
+    ...(bestX?.guide !== undefined ? { guideX: bestX.guide } : {}),
+    ...(bestY?.guide !== undefined ? { guideY: bestY.guide } : {}),
+  };
+}
+
+/** Ajusta um ponto à grade, quando o ímã e o grid estão ativos. */
+export function snapPointToGrid(point: SketchPoint, gridStep: number | null): SketchPoint {
+  if (!gridStep || gridStep <= 0) return point;
+  return {
+    x: Math.round(point.x / gridStep) * gridStep,
+    y: Math.round(point.y / gridStep) * gridStep,
+  };
 }
