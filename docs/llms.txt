@@ -1,0 +1,34 @@
+# Open Winlin
+
+> Editor de texto e Markdown local para Windows 10/11 e Linux. Abre, edita, valida e organiza Markdown, TXT, CSV, JSON, XML e YAML com prévia por formato, sem conta, nuvem ou telemetria. Gratuito, offline e open source sob licença MIT.
+
+O Open Winlin reúne num único aplicativo desktop: editor com prévia em tempo real, visualizador e validador de CSV, JSON, XML e YAML, biblioteca de APIs, IDEs e sites, anexos (imagens, PDF, DOCX, XLSX, EPUB, ZIP), quadro de tarefas, quadro livre de rascunhos e notas com lembretes. A IA local é opcional e usa o Ollama instalado na própria máquina.
+
+## Principal
+
+- [Site oficial](https://pedronunes0z.github.io/open-winlin/): apresentação do app, telas, privacidade, perguntas frequentes e instalação.
+- [Repositório no GitHub](https://github.com/PedroNunes0z/open-winlin): código-fonte em Svelte 5, Tauri 2 e Rust.
+- [Versão mais recente](https://github.com/PedroNunes0z/open-winlin/releases/latest): instaladores para Windows e Linux e notas de versão.
+- [README](https://github.com/PedroNunes0z/open-winlin/blob/main/README.md): recursos, atalhos, estrutura do projeto e instruções de desenvolvimento.
+- [Notas de versão](https://github.com/PedroNunes0z/open-winlin/blob/main/RELEASE_NOTES.md): o que mudou na versão atual.
+
+## Documentos
+
+- [Política de Privacidade](https://pedronunes0z.github.io/open-winlin/privacidade.html): workspace local, backup em arquivo, IA opcional via Ollama e site sem rastreamento.
+- [Termos de Serviço](https://pedronunes0z.github.io/open-winlin/termos.html): licença MIT, dados locais, instaladores não assinados e limitação de responsabilidade.
+- [Licença MIT](https://github.com/PedroNunes0z/open-winlin/blob/main/LICENSE).
+
+## Recursos
+
+- Editor de Markdown, TXT, CSV, JSON, XML e YAML com numeração de linhas, busca e substituição.
+- Prévia por formato: Markdown com GFM, tabelas e KaTeX; CSV em tabela; JSON, XML e YAML com validação e árvore recolhível.
+- Bibliotecas com anexos, pastas de referência, APIs, IDEs e sites.
+- Quadro de tarefas (kanban) e quadro livre de tela infinita com formas, textos, diagramas, imagens, grade e ímã.
+- Notas com papel pautado e lembretes.
+- IA local opcional via Ollama, sem enviar dados para servidores externos.
+
+## Dados e privacidade
+
+- Workspace em `workspace.json`, projetos em `projects/` e palavras em `word-frequency.json`, todos no computador do usuário.
+- Backup exportável em `.json` com projetos, anexos, biblioteca, quadro e notas.
+- Sem conta, sem nuvem e sem telemetria. Acesso externo opcional apenas para atualizações no GitHub, links da biblioteca e índice de skills.

@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://pedronunes0z.github.io/open-winlin/sitemap.xml

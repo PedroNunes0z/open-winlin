@@ -1,0 +1,136 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Página não encontrada — Open Winlin</title>
+  <meta name="description" content="A página que você procura não existe no site do Open Winlin." />
+  <meta name="robots" content="noindex, follow" />
+  <meta name="theme-color" content="#153d2d" />
+  <meta name="color-scheme" content="light" />
+  <link rel="icon" href="/open-winlin/assets/mark.svg" type="image/svg+xml" />
+  <link rel="icon" href="/open-winlin/assets/favicon-32.png" type="image/png" sizes="32x32" />
+  <style>
+    @font-face {
+      font-family: 'IBM Plex Sans';
+      font-style: normal;
+      font-weight: 400;
+      font-display: swap;
+      src: url('/open-winlin/assets/fonts/ibm-plex-sans-latin-400-normal.woff2') format('woff2');
+    }
+    @font-face {
+      font-family: 'IBM Plex Sans';
+      font-style: normal;
+      font-weight: 600;
+      font-display: swap;
+      src: url('/open-winlin/assets/fonts/ibm-plex-sans-latin-600-normal.woff2') format('woff2');
+    }
+    @font-face {
+      font-family: 'Newsreader';
+      font-style: normal;
+      font-weight: 400 600;
+      font-display: swap;
+      src: url('/open-winlin/assets/fonts/newsreader-latin-wght-normal.woff2') format('woff2');
+    }
+    :root {
+      --cream: #f7f6ec;
+      --ink: #1d231d;
+      --muted: #5b6357;
+      --green: #1f6449;
+      --green-dark: #153d2d;
+      --line: #d6d7c6;
+    }
+    * { box-sizing: border-box; }
+    html, body { margin: 0; min-height: 100%; }
+    body {
+      display: grid;
+      place-items: center;
+      min-height: 100vh;
+      padding: 32px 20px;
+      background: var(--cream);
+      color: var(--ink);
+      font-family: 'IBM Plex Sans', 'Segoe UI', system-ui, sans-serif;
+      line-height: 1.55;
+    }
+    main {
+      width: min(560px, 100%);
+      padding: 40px 36px;
+      border: 1px solid var(--line);
+      border-radius: 14px;
+      background: #fbfbf4;
+      box-shadow: 0 24px 60px -40px rgb(21 61 45 / 0.45);
+    }
+    .brand {
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      margin-bottom: 28px;
+      color: var(--green-dark);
+      font-weight: 600;
+      text-decoration: none;
+      letter-spacing: -0.01em;
+    }
+    .code {
+      margin: 0 0 6px;
+      font-family: 'IBM Plex Mono', ui-monospace, monospace;
+      font-size: 11px;
+      letter-spacing: 0.12em;
+      color: var(--green);
+    }
+    h1 {
+      margin: 0 0 12px;
+      font-family: 'Newsreader', Georgia, serif;
+      font-size: clamp(28px, 5vw, 38px);
+      font-weight: 500;
+      line-height: 1.1;
+      letter-spacing: -0.02em;
+    }
+    p { margin: 0 0 24px; color: var(--muted); }
+    .actions { display: flex; flex-wrap: wrap; gap: 10px; }
+    a.btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      height: 38px;
+      padding: 0 18px;
+      border-radius: 8px;
+      background: var(--green-dark);
+      color: #f7f6ec;
+      font-size: 13px;
+      font-weight: 600;
+      text-decoration: none;
+    }
+    a.btn:hover { background: var(--green); }
+    a.link {
+      display: inline-flex;
+      align-items: center;
+      height: 38px;
+      padding: 0 6px;
+      color: var(--green);
+      font-size: 13px;
+      font-weight: 600;
+      text-decoration: none;
+    }
+    a.link:hover { text-decoration: underline; }
+  </style>
+</head>
+<body>
+  <main>
+    <a class="brand" href="/open-winlin/" aria-label="Open Winlin, página inicial">
+      <svg width="26" height="26" viewBox="0 0 28 28" aria-hidden="true">
+        <rect x="1" y="1" width="26" height="26" rx="7" fill="#1f6449" />
+        <path d="M7 9.5h9M7 14h11M7 18.5h6" fill="none" stroke="#f7f6ec" stroke-width="1.9" stroke-linecap="round" opacity="0.92" />
+        <rect x="16" y="17" width="4.6" height="3.4" rx="1" fill="#efe07a" />
+      </svg>
+      <span>Open Winlin</span>
+    </a>
+    <p class="code">ERRO 404</p>
+    <h1>Esta página não existe.</h1>
+    <p>O endereço pode ter mudado ou sido digitado com erro. Volte ao início para conhecer o editor, ver as telas ou baixar o aplicativo.</p>
+    <div class="actions">
+      <a class="btn" href="/open-winlin/">Ir para o início</a>
+      <a class="link" href="https://github.com/PedroNunes0z/open-winlin">Abrir no GitHub</a>
+    </div>
+  </main>
+</body>
+</html>

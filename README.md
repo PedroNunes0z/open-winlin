@@ -231,6 +231,9 @@ O workspace é salvo automaticamente com cópias rotativas locais, e você pode 
 - **Site de apresentação:** https://pedronunes0z.github.io/open-winlin/ (pasta [`docs/`](docs))
 - **Privacidade:** https://pedronunes0z.github.io/open-winlin/privacidade.html
 - **Termos:** https://pedronunes0z.github.io/open-winlin/termos.html
+- **Sitemap:** https://pedronunes0z.github.io/open-winlin/sitemap.xml
+- **Robots:** https://pedronunes0z.github.io/open-winlin/robots.txt
+- **Guia para LLMs:** https://pedronunes0z.github.io/open-winlin/llms.txt
 
 ## Licença
 

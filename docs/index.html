@@ -8,12 +8,14 @@
   <meta name="author" content="Pedro Nunes" />
   <meta name="theme-color" content="#153d2d" />
   <meta name="color-scheme" content="light" />
+  <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1" />
   <meta property="og:type" content="website" />
   <meta property="og:locale" content="pt_BR" />
   <meta property="og:site_name" content="Open Winlin" />
   <meta property="og:title" content="Open Winlin — editor local de arquivos de texto" />
   <meta property="og:description" content="Escreva, valide e organize arquivos Markdown, TXT, CSV, JSON, XML e YAML sem sair da janela. O app é local, gratuito e open source." />
   <meta property="og:image" content="https://pedronunes0z.github.io/open-winlin/assets/app-editor-light.png" />
+  <meta property="og:image:type" content="image/png" />
   <meta property="og:image:width" content="1440" />
   <meta property="og:image:height" content="900" />
   <meta property="og:image:alt" content="O editor do Open Winlin com o guia de Markdown à esquerda e a prévia formatada à direita" />
@@ -22,23 +24,67 @@
   <meta name="twitter:title" content="Open Winlin — editor local de arquivos de texto" />
   <meta name="twitter:description" content="Escreva, valide e organize arquivos Markdown, TXT, CSV, JSON, XML e YAML sem sair da janela. O app é local, gratuito e open source." />
   <meta name="twitter:image" content="https://pedronunes0z.github.io/open-winlin/assets/app-editor-light.png" />
+  <meta name="twitter:image:alt" content="O editor do Open Winlin com o guia de Markdown à esquerda e a prévia formatada à direita" />
   <link rel="icon" href="./assets/mark.svg" type="image/svg+xml" />
+  <link rel="icon" href="./assets/favicon-32.png" type="image/png" sizes="32x32" />
+  <link rel="apple-touch-icon" href="./assets/apple-touch-icon.png" sizes="180x180" />
+  <link rel="manifest" href="./site.webmanifest" />
   <link rel="canonical" href="https://pedronunes0z.github.io/open-winlin/" />
   <link rel="preload" href="./assets/fonts/newsreader-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin />
   <link rel="preload" href="./assets/fonts/ibm-plex-sans-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin />
   <script type="application/ld+json">
   {
     "@context": "https://schema.org",
-    "@type": "SoftwareApplication",
-    "name": "Open Winlin",
-    "applicationCategory": "ProductivityApplication",
-    "operatingSystem": "Windows 10, Windows 11, Linux",
-    "softwareVersion": "2.3.0",
-    "url": "https://pedronunes0z.github.io/open-winlin/",
-    "downloadUrl": "https://github.com/PedroNunes0z/open-winlin/releases/latest",
-    "image": "https://pedronunes0z.github.io/open-winlin/assets/app-editor-light.png",
-    "license": "https://github.com/PedroNunes0z/open-winlin/blob/main/LICENSE",
-    "offers": { "@type": "Offer", "price": "0", "priceCurrency": "BRL" }
+    "@graph": [
+      {
+        "@type": "SoftwareApplication",
+        "@id": "https://pedronunes0z.github.io/open-winlin/#app",
+        "name": "Open Winlin",
+        "description": "Editor local de arquivos Markdown, TXT, CSV, JSON, XML e YAML, com prévia e validação por formato, biblioteca, quadro de tarefas, quadro livre e notas. Gratuito, offline e open source.",
+        "applicationCategory": "ProductivityApplication",
+        "applicationSubCategory": "Text Editor",
+        "operatingSystem": "Windows 10, Windows 11, Linux",
+        "softwareVersion": "2.14.0",
+        "inLanguage": "pt-BR",
+        "url": "https://pedronunes0z.github.io/open-winlin/",
+        "downloadUrl": "https://github.com/PedroNunes0z/open-winlin/releases/latest",
+        "installUrl": "https://github.com/PedroNunes0z/open-winlin/releases/latest",
+        "releaseNotes": "https://github.com/PedroNunes0z/open-winlin/blob/main/RELEASE_NOTES.md",
+        "image": "https://pedronunes0z.github.io/open-winlin/assets/app-editor-light.png",
+        "screenshot": [
+          "https://pedronunes0z.github.io/open-winlin/assets/app-editor-light.png",
+          "https://pedronunes0z.github.io/open-winlin/assets/app-board-light.png",
+          "https://pedronunes0z.github.io/open-winlin/assets/app-notes-light.png"
+        ],
+        "license": "https://github.com/PedroNunes0z/open-winlin/blob/main/LICENSE",
+        "isAccessibleForFree": true,
+        "offers": { "@type": "Offer", "price": "0", "priceCurrency": "BRL" },
+        "featureList": [
+          "Editor Markdown, TXT, CSV, JSON, XML e YAML com prévia por formato",
+          "Validação e árvore recolhível para JSON, XML e YAML",
+          "Bibliotecas de anexos, pastas de referência, APIs, IDEs e sites",
+          "Quadro de tarefas e quadro livre com formas, textos, diagramas e imagens",
+          "Notas com lembretes e backup local em JSON",
+          "IA local opcional via Ollama"
+        ],
+        "publisher": { "@id": "https://pedronunes0z.github.io/open-winlin/#publisher" }
+      },
+      {
+        "@type": "WebSite",
+        "@id": "https://pedronunes0z.github.io/open-winlin/#website",
+        "name": "Open Winlin",
+        "url": "https://pedronunes0z.github.io/open-winlin/",
+        "inLanguage": "pt-BR",
+        "publisher": { "@id": "https://pedronunes0z.github.io/open-winlin/#publisher" }
+      },
+      {
+        "@type": "Person",
+        "@id": "https://pedronunes0z.github.io/open-winlin/#publisher",
+        "name": "Pedro Nunes",
+        "url": "https://github.com/PedroNunes0z",
+        "sameAs": ["https://github.com/PedroNunes0z"]
+      }
+    ]
   }
   </script>
   <link rel="stylesheet" href="./design.css?v=20261207" />
@@ -64,7 +110,7 @@
     </nav>
     <div class="hero__bar-right">
       <a class="bar-link" href="https://github.com/PedroNunes0z/open-winlin">GitHub</a>
-      <a class="bar-download" href="https://github.com/PedroNunes0z/open-winlin/releases/latest">Baixar <span>v2.12.0</span></a>
+      <a class="bar-download" href="https://github.com/PedroNunes0z/open-winlin/releases/latest">Baixar <span>v2.14.0</span></a>
     </div>
   </div>
 
@@ -105,7 +151,7 @@
         </nav>
         <div class="rail__foot">
           <a class="rail__download" href="https://github.com/PedroNunes0z/open-winlin/releases/latest">Baixar o app</a>
-          <span>v2.3.0</span>
+          <span>v2.14.0</span>
         </div>
       </div>
     </aside>
@@ -262,7 +308,7 @@
     <div class="shell-wide">
       <h2>Menos abas. Mais texto no lugar.</h2>
       <div class="install__cta">
-        <p>Baixe a versão 2.3.0 para Windows ou Linux. O editor já vem com um projeto de exemplo; o primeiro arquivo pode ser o seu.</p>
+        <p>Baixe a versão 2.14.0 para Windows ou Linux. O editor já vem com um projeto de exemplo; o primeiro arquivo pode ser o seu.</p>
         <div class="install__actions">
           <a class="btn" href="https://github.com/PedroNunes0z/open-winlin/releases/latest">Ver instaladores</a>
           <a class="text-link text-link--light" href="https://github.com/PedroNunes0z/open-winlin">Código no GitHub</a>
