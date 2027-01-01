@@ -5,9 +5,13 @@ import {
   createShapeItem,
   createStrokeItem,
   createTextItem,
+  duplicateSketchItems,
   gridStepForZoom,
   hitSketchItem,
+  itemIntersectsRect,
+  itemsInRect,
   normalizeSketch,
+  rectFromPoints,
   resolveArrowEndpoints,
   resizeSketchItem,
   resizeSketchItemKeepingFont,
@@ -328,5 +332,109 @@ describe('sketch', () => {
     expect(clampZoom(0)).toBe(0.1);
     expect(clampZoom(10)).toBe(4);
     expect(clampZoom(1.5)).toBe(1.5);
+  });
+
+  it('seleciona itens que tocam ou cruzam a área de seleção', () => {
+    const inside = createShapeItem('rect', { x: 20, y: 20 }, { x: 60, y: 60 }, style) as SketchItem;
+    const outside = createShapeItem('rect', { x: 200, y: 200 }, { x: 240, y: 240 }, style) as SketchItem;
+    const diagonal = createShapeItem('line', { x: 0, y: 200 }, { x: 200, y: 0 }, style) as SketchItem;
+    const stroke = createStrokeItem(
+      [
+        { x: 90, y: 10 },
+        { x: 90, y: 120 },
+      ],
+      'pen',
+      style,
+    ) as SketchItem;
+    const a = createDiagramItem({ x: 300, y: 60 }, 80, 44, style, 'A');
+    const b = createDiagramItem({ x: 500, y: 60 }, 80, 44, style, 'B');
+    const linked = createShapeItem(
+      'arrow',
+      { x: 0, y: 0 },
+      { x: 10, y: 10 },
+      style,
+    ) as SketchItem;
+    linked.fromId = a.id;
+    linked.toId = b.id;
+
+    const marquee = rectFromPoints({ x: 100, y: 100 }, { x: 10, y: 10 });
+    expect(marquee).toEqual({ x: 10, y: 10, w: 90, h: 90 });
+
+    const all = [inside, outside, diagonal, stroke, a, b, linked];
+    expect(itemsInRect(all, marquee).map((item) => item.id)).toEqual([
+      inside.id,
+      diagonal.id,
+      stroke.id,
+    ]);
+
+    expect(itemIntersectsRect(diagonal, { x: 10, y: 10, w: 30, h: 30 }, all)).toBe(false);
+    expect(itemIntersectsRect(linked, { x: 390, y: 50, w: 30, h: 20 }, all)).toBe(true);
+    expect(itemIntersectsRect(linked, { x: 0, y: 0, w: 20, h: 20 }, all)).toBe(false);
+  });
+
+  it('calcula limites de seta ligada usando os blocos de origem e destino', () => {
+    const a = createDiagramItem({ x: 100, y: 100 }, 100, 50, style, 'A');
+    const b = createDiagramItem({ x: 400, y: 100 }, 100, 50, style, 'B');
+    const arrow = createShapeItem('arrow', { x: 0, y: 0 }, { x: 10, y: 10 }, style) as SketchItem;
+    arrow.fromId = a.id;
+    arrow.toId = b.id;
+    const bounds = sketchBounds([arrow], [a, b, arrow]);
+    expect(bounds).not.toBeNull();
+    expect(bounds!.x).toBeCloseTo(150, 1);
+    expect(bounds!.x + bounds!.w).toBeCloseTo(350, 1);
+  });
+
+  it('duplica múltiplos itens remapeando ligações internas', () => {
+    const a = createDiagramItem({ x: 100, y: 100 }, 100, 50, style, 'A');
+    const b = createDiagramItem({ x: 300, y: 100 }, 100, 50, style, 'B');
+    const arrow = createShapeItem('arrow', { x: 100, y: 100 }, { x: 300, y: 100 }, style) as SketchItem;
+    arrow.fromId = a.id;
+    arrow.toId = b.id;
+
+    const copies = duplicateSketchItems([a, b, arrow], 20);
+    expect(copies).toHaveLength(3);
+    expect(copies[0].id).not.toBe(a.id);
+    expect(copies[1].id).not.toBe(b.id);
+    expect(copies[0].x).toBe(a.x + 20);
+    expect(copies[2].fromId).toBe(copies[0].id);
+    expect(copies[2].toId).toBe(copies[1].id);
+  });
+
+  it('ignora um conjunto de itens ao encaixar movimento em grupo', () => {
+    const first: SketchItem = {
+      id: 'g1',
+      type: 'rect',
+      x: 100,
+      y: 100,
+      w: 50,
+      h: 50,
+      color: '#000',
+      width: 2,
+      opacity: 1,
+      fill: false,
+    };
+    const second: SketchItem = {
+      id: 'g2',
+      type: 'rect',
+      x: 160,
+      y: 100,
+      w: 50,
+      h: 50,
+      color: '#000',
+      width: 2,
+      opacity: 1,
+      fill: false,
+    };
+    const snapped = snapMove(
+      { x: 100, y: 100, w: 110, h: 50 },
+      5,
+      0,
+      [first, second],
+      new Set(['g1', 'g2']),
+      8,
+      null,
+    );
+    expect(snapped.dx).toBe(5);
+    expect(snapped.guideX).toBeUndefined();
   });
 });

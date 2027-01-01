@@ -2,12 +2,11 @@
   import { onMount } from 'svelte';
   import { X } from '@lucide/svelte';
   import { ai } from '$lib/ai-state.svelte';
-  import { importBackup as restoreBackup, saveBackup } from '$lib/backup';
+  import { saveBackup } from '$lib/backup';
   import { copyActivePrompt } from '$lib/copy';
   import { editor } from '$lib/editor.svelte';
   import { fileKind } from '$lib/formats';
   import { modals } from '$lib/modals.svelte';
-  import { openTextFile } from '$lib/native';
   import { secrets } from '$lib/secrets.svelte';
   import { skills } from '$lib/skills.svelte';
   import { store } from '$lib/workspace.svelte';
@@ -42,11 +41,6 @@
     await saveBackup();
   }
 
-  async function importBackup() {
-    const file = await openTextFile();
-    if (file) await restoreBackup(file.contents);
-  }
-
   async function copyContent() {
     await copyActivePrompt();
   }
@@ -60,7 +54,7 @@
     void skills.init();
     void ai.refresh();
     void updates.check().then(() => {
-      if (updates.available) store.notify(`Atualização ${updates.version} disponível. Use a seta no topo para instalar.`);
+      if (updates.available) store.notify(`Atualização ${updates.version} disponível. Clique em "Atualização" no topo para instalar.`);
     });
   }
 
@@ -145,7 +139,7 @@
 </script>
 
 <div class="app app-chrome" class:app--ready={store.loaded}>
-  <TitleBar onImport={importBackup} />
+  <TitleBar />
   <main class="main">
     {#if store.sidebarOpen}
       <Sidebar onExport={exportBackup} />

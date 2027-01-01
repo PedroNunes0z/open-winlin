@@ -373,6 +373,13 @@ export function createImageItem(
   };
 }
 
+export interface SketchRect {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
 export function duplicateSketchItem(item: SketchItem, offset = 18): SketchItem {
   return {
     ...item,
@@ -381,6 +388,21 @@ export function duplicateSketchItem(item: SketchItem, offset = 18): SketchItem {
     y: item.y + offset,
     ...(item.points ? { points: [...item.points] } : {}),
   };
+}
+
+/** Duplica um conjunto de itens preservando ligações de seta entre eles. */
+export function duplicateSketchItems(items: SketchItem[], offset = 18): SketchItem[] {
+  const idMap = new Map<string, string>();
+  for (const item of items) idMap.set(item.id, uid('sk'));
+  return items.map((item) => ({
+    ...item,
+    id: idMap.get(item.id)!,
+    x: item.x + offset,
+    y: item.y + offset,
+    ...(item.points ? { points: [...item.points] } : {}),
+    ...(item.fromId ? { fromId: idMap.get(item.fromId) ?? item.fromId } : {}),
+    ...(item.toId ? { toId: idMap.get(item.toId) ?? item.toId } : {}),
+  }));
 }
 
 export function resizeSketchItem(
@@ -604,7 +626,116 @@ export function hitDiagramNode(
   return null;
 }
 
-export function sketchBounds(items: SketchItem[]): { x: number; y: number; w: number; h: number } | null {
+export function rectFromPoints(a: SketchPoint, b: SketchPoint): SketchRect {
+  return {
+    x: Math.min(a.x, b.x),
+    y: Math.min(a.y, b.y),
+    w: Math.abs(b.x - a.x),
+    h: Math.abs(b.y - a.y),
+  };
+}
+
+function pointInRect(point: SketchPoint, rect: SketchRect): boolean {
+  return (
+    point.x >= rect.x &&
+    point.x <= rect.x + rect.w &&
+    point.y >= rect.y &&
+    point.y <= rect.y + rect.h
+  );
+}
+
+function segmentsIntersect(
+  a: SketchPoint,
+  b: SketchPoint,
+  c: SketchPoint,
+  d: SketchPoint,
+): boolean {
+  const cross = (p: SketchPoint, q: SketchPoint, r: SketchPoint) =>
+    (q.x - p.x) * (r.y - p.y) - (q.y - p.y) * (r.x - p.x);
+  const onSegment = (p: SketchPoint, q: SketchPoint, r: SketchPoint) =>
+    q.x >= Math.min(p.x, r.x) &&
+    q.x <= Math.max(p.x, r.x) &&
+    q.y >= Math.min(p.y, r.y) &&
+    q.y <= Math.max(p.y, r.y);
+  const d1 = cross(a, b, c);
+  const d2 = cross(a, b, d);
+  const d3 = cross(c, d, a);
+  const d4 = cross(c, d, b);
+  if (((d1 > 0 && d2 < 0) || (d1 < 0 && d2 > 0)) && ((d3 > 0 && d4 < 0) || (d3 < 0 && d4 > 0))) {
+    return true;
+  }
+  if (d1 === 0 && onSegment(a, c, b)) return true;
+  if (d2 === 0 && onSegment(a, d, b)) return true;
+  if (d3 === 0 && onSegment(c, a, d)) return true;
+  if (d4 === 0 && onSegment(c, b, d)) return true;
+  return false;
+}
+
+function segmentIntersectsRect(from: SketchPoint, to: SketchPoint, rect: SketchRect): boolean {
+  if (pointInRect(from, rect) || pointInRect(to, rect)) return true;
+  const nw = { x: rect.x, y: rect.y };
+  const ne = { x: rect.x + rect.w, y: rect.y };
+  const se = { x: rect.x + rect.w, y: rect.y + rect.h };
+  const sw = { x: rect.x, y: rect.y + rect.h };
+  return (
+    segmentsIntersect(from, to, nw, ne) ||
+    segmentsIntersect(from, to, ne, se) ||
+    segmentsIntersect(from, to, se, sw) ||
+    segmentsIntersect(from, to, sw, nw)
+  );
+}
+
+/** Indica se um item toca ou cruza o retângulo de seleção. */
+export function itemIntersectsRect(
+  item: SketchItem,
+  rect: SketchRect,
+  items: SketchItem[] = [],
+): boolean {
+  if (item.type === 'stroke') {
+    const points = strokePoints(item);
+    if (points.length === 0) return false;
+    const brush = item.brush ? BRUSH_STYLE[item.brush] : BRUSH_STYLE.pen;
+    const pad = (item.width * brush.widthMul) / 2;
+    const expanded: SketchRect = {
+      x: rect.x - pad,
+      y: rect.y - pad,
+      w: rect.w + pad * 2,
+      h: rect.h + pad * 2,
+    };
+    if (allPointsEqual(points)) return pointInRect(points[0], expanded);
+    for (let index = 0; index + 1 < points.length; index += 1) {
+      if (segmentIntersectsRect(points[index], points[index + 1], expanded)) return true;
+    }
+    return false;
+  }
+
+  if (item.type === 'line' || item.type === 'arrow') {
+    const endpoints = resolveArrowEndpoints(item, items) ?? strokePoints(item);
+    if (endpoints.length < 2) return false;
+    const pad = item.width / 2;
+    const expanded: SketchRect = {
+      x: rect.x - pad,
+      y: rect.y - pad,
+      w: rect.w + pad * 2,
+      h: rect.h + pad * 2,
+    };
+    return segmentIntersectsRect(endpoints[0], endpoints[1], expanded);
+  }
+
+  const pad = item.type === 'image' ? 0 : item.width / 2;
+  return (
+    item.x <= rect.x + rect.w + pad &&
+    item.x + item.w >= rect.x - pad &&
+    item.y <= rect.y + rect.h + pad &&
+    item.y + item.h >= rect.y - pad
+  );
+}
+
+export function itemsInRect(items: SketchItem[], rect: SketchRect): SketchItem[] {
+  return items.filter((item) => itemIntersectsRect(item, rect, items));
+}
+
+export function sketchBounds(items: SketchItem[], allItems: SketchItem[] = items): SketchRect | null {
   if (items.length === 0) return null;
   let minX = Infinity;
   let minY = Infinity;
@@ -612,7 +743,7 @@ export function sketchBounds(items: SketchItem[]): { x: number; y: number; w: nu
   let maxY = -Infinity;
   for (const item of items) {
     if (item.type === 'arrow' && (item.fromId || item.toId)) {
-      const endpoints = resolveArrowEndpoints(item, items);
+      const endpoints = resolveArrowEndpoints(item, allItems);
       if (!endpoints) continue;
       for (const endpoint of endpoints) {
         minX = Math.min(minX, endpoint.x);
@@ -677,7 +808,7 @@ export function snapMove(
   dx: number,
   dy: number,
   items: SketchItem[],
-  excludeId: string | undefined,
+  exclude: string | ReadonlySet<string> | undefined,
   threshold: number,
   gridStep: number | null,
 ): SnapResult {
@@ -690,7 +821,7 @@ export function snapMove(
   const yCandidates: SnapCandidate[] = [];
 
   for (const item of items) {
-    if (item.id === excludeId) continue;
+    if (typeof exclude === 'string' ? item.id === exclude : exclude?.has(item.id)) continue;
     if (item.type === 'stroke') continue;
     const targetsX = [item.x, item.x + item.w / 2, item.x + item.w];
     const targetsY = [item.y, item.y + item.h / 2, item.y + item.h];

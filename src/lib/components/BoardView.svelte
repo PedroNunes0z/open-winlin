@@ -1,20 +1,98 @@
 <script lang="ts">
-  import { Clock, Plus } from '@lucide/svelte';
+  import { Clock, GripVertical, Plus } from '@lucide/svelte';
   import { modals } from '$lib/modals.svelte';
   import { store } from '$lib/workspace.svelte';
   import type { Task } from '$lib/types';
   import Button from './ui/Button.svelte';
 
+  const COLUMN_MIME = 'application/x-winlin-column';
+
   let dragId = $state<string | null>(null);
   let overColumn = $state<string | null>(null);
+  let draggedColumnId = $state<string | null>(null);
+  let columnDropTarget = $state<{ id: string; side: 'before' | 'after' } | null>(null);
 
   const project = $derived(store.project);
   const tasksFor = (columnId: string) => project.tasks.filter((task) => task.columnId === columnId);
   const doneColumn = $derived(project.board.columns[project.board.columns.length - 1].id);
   const doneCount = $derived(project.tasks.filter((task) => task.columnId === doneColumn).length);
 
+  function columnSide(element: HTMLElement, clientX: number): 'before' | 'after' {
+    const rect = element.getBoundingClientRect();
+    return clientX - rect.left > rect.width / 2 ? 'after' : 'before';
+  }
+
+  function onColumnDragStart(columnId: string, event: DragEvent) {
+    if ((event.target as HTMLElement | null)?.closest('.column-add')) {
+      event.preventDefault();
+      return;
+    }
+    dragId = null;
+    overColumn = null;
+    draggedColumnId = columnId;
+    if (event.dataTransfer) {
+      event.dataTransfer.effectAllowed = 'move';
+      event.dataTransfer.setData(COLUMN_MIME, columnId);
+      const columnEl = (event.currentTarget as HTMLElement).closest('.column') as HTMLElement | null;
+      if (columnEl) {
+        const rect = columnEl.getBoundingClientRect();
+        event.dataTransfer.setDragImage(
+          columnEl,
+          Math.max(0, event.clientX - rect.left),
+          Math.max(0, event.clientY - rect.top),
+        );
+      }
+    }
+  }
+
+  function onColumnDragOver(columnId: string, event: DragEvent) {
+    const draggingColumn =
+      draggedColumnId !== null || Boolean(event.dataTransfer?.types.includes(COLUMN_MIME));
+    if (draggingColumn) {
+      event.preventDefault();
+      if (event.dataTransfer) event.dataTransfer.dropEffect = 'move';
+      if (draggedColumnId === columnId) {
+        columnDropTarget = null;
+        return;
+      }
+      const side = columnSide(event.currentTarget as HTMLElement, event.clientX);
+      if (columnDropTarget?.id !== columnId || columnDropTarget.side !== side) {
+        columnDropTarget = { id: columnId, side };
+      }
+      return;
+    }
+    event.preventDefault();
+    if (event.dataTransfer) event.dataTransfer.dropEffect = 'move';
+    overColumn = columnId;
+  }
+
+  function onColumnDragLeave(columnId: string, event: DragEvent) {
+    const current = event.currentTarget as HTMLElement;
+    if (current.contains(event.relatedTarget as Node | null)) return;
+    if (overColumn === columnId) overColumn = null;
+    if (columnDropTarget?.id === columnId) columnDropTarget = null;
+  }
+
+  function onColumnDragEnd() {
+    draggedColumnId = null;
+    columnDropTarget = null;
+  }
+
   function onDrop(columnId: string, event: DragEvent) {
     event.preventDefault();
+    const fromColumnId = draggedColumnId ?? event.dataTransfer?.getData(COLUMN_MIME);
+    if (fromColumnId) {
+      const side =
+        columnDropTarget?.id === columnId
+          ? columnDropTarget.side
+          : columnSide(event.currentTarget as HTMLElement, event.clientX);
+      if (fromColumnId !== columnId) {
+        store.reorderColumn(fromColumnId, columnId, side === 'after');
+      }
+      draggedColumnId = null;
+      columnDropTarget = null;
+      return;
+    }
     const id = dragId ?? event.dataTransfer?.getData('text/plain');
     if (id) store.moveTask(id, columnId);
     dragId = null;
@@ -48,16 +126,23 @@
         role="region"
         aria-label={column.name}
         data-over={overColumn === column.id}
-        ondragover={(event) => {
-          event.preventDefault();
-          overColumn = column.id;
-        }}
-        ondragleave={() => {
-          if (overColumn === column.id) overColumn = null;
-        }}
+        data-dragging={draggedColumnId === column.id}
+        data-drop={columnDropTarget?.id === column.id ? columnDropTarget.side : undefined}
+        ondragover={(event) => onColumnDragOver(column.id, event)}
+        ondragleave={(event) => onColumnDragLeave(column.id, event)}
         ondrop={(event) => onDrop(column.id, event)}
       >
-        <header class="column-head">
+        <!-- svelte-ignore a11y_no_static_element_interactions -->
+        <header
+          class="column-head"
+          draggable="true"
+          title="Arraste para reordenar a coluna"
+          ondragstart={(event) => onColumnDragStart(column.id, event)}
+          ondragend={onColumnDragEnd}
+        >
+          <span class="column-grip" aria-hidden="true">
+            <GripVertical size={12} strokeWidth={1.8} />
+          </span>
           <span class="column-name">{column.name}</span>
           <span class="column-count">{tasks.length}</span>
           <button
@@ -79,6 +164,9 @@
               role="button"
               tabindex="0"
               ondragstart={(event) => {
+                event.stopPropagation();
+                draggedColumnId = null;
+                columnDropTarget = null;
                 dragId = task.id;
                 event.dataTransfer?.setData('text/plain', task.id);
                 if (event.dataTransfer) event.dataTransfer.effectAllowed = 'move';
@@ -157,6 +245,7 @@
   }
 
   .column {
+    position: relative;
     display: flex;
     flex-direction: column;
     width: 268px;
@@ -166,7 +255,8 @@
     border: 1px solid transparent;
     transition:
       background-color 120ms ease,
-      border-color 120ms ease;
+      border-color 120ms ease,
+      opacity 120ms ease;
   }
 
   .column[data-over='true'] {
@@ -174,11 +264,54 @@
     border-color: var(--accent);
   }
 
+  .column[data-dragging='true'] {
+    opacity: 0.45;
+  }
+
+  .column[data-drop='before']::before,
+  .column[data-drop='after']::before {
+    content: '';
+    position: absolute;
+    top: 2px;
+    bottom: 8px;
+    width: 2px;
+    border-radius: 999px;
+    background: var(--accent);
+    pointer-events: none;
+  }
+
+  .column[data-drop='before']::before {
+    left: -8px;
+  }
+
+  .column[data-drop='after']::before {
+    right: -8px;
+  }
+
   .column-head {
     display: flex;
     align-items: center;
     gap: 7px;
     padding: 2px 4px 9px;
+    cursor: grab;
+    user-select: none;
+  }
+
+  .column-head:active {
+    cursor: grabbing;
+  }
+
+  .column-grip {
+    display: grid;
+    place-items: center;
+    margin-right: -3px;
+    color: var(--muted-foreground);
+    opacity: 0.45;
+    transition: opacity 120ms ease;
+  }
+
+  .column-head:hover .column-grip {
+    opacity: 0.9;
   }
 
   .column-name {

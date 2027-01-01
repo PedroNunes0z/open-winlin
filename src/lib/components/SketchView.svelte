@@ -12,6 +12,7 @@
     Circle,
     ClipboardPaste,
     Copy,
+    CopyPlus,
     Diamond,
     Download,
     Eraser,
@@ -26,6 +27,7 @@
     Pen,
     Pencil,
     Redo2,
+    Scissors,
     SendToBack,
     Square,
     Trash2,
@@ -33,6 +35,7 @@
     Type,
     Undo2,
     Workflow,
+    X,
     ZoomIn,
     ZoomOut,
   } from '@lucide/svelte';
@@ -47,11 +50,13 @@
     createShapeItem,
     createStrokeItem,
     createTextItem,
-    duplicateSketchItem,
+    duplicateSketchItems,
     gridStepForZoom,
     hitDiagramNode,
     hitSketchItem,
     hitTopItem,
+    itemsInRect,
+    rectFromPoints,
     resolveArrowEndpoints,
     resizeSketchItem,
     resizeSketchItemKeepingFont,
@@ -164,8 +169,8 @@
   let fontWeight = $state(400);
   let textAlign = $state<SketchTextAlign>('left');
 
-  let selectedId = $state<string | null>(null);
-  let menu = $state<{ x: number; y: number; itemId: string | null } | null>(null);
+  let selectedIds = $state<string[]>([]);
+  let menu = $state<{ x: number; y: number; itemIds: string[] } | null>(null);
   let stageSize = $state({ w: 0, h: 0 });
   let dragOver = $state(false);
 
@@ -176,28 +181,28 @@
 
   let undoStack = $state<SketchItem[][]>([]);
   let redoStack = $state<SketchItem[][]>([]);
-  let clipboardItem: SketchItem | null = null;
+  let clipboardItems: SketchItem[] = [];
 
-  const selectedItem = $derived(items.find((item) => item.id === selectedId) ?? null);
+  const selectedSet = $derived(new Set(selectedIds));
+  const selectedItems = $derived(items.filter((item) => selectedSet.has(item.id)));
+  const selectedItem = $derived(selectedItems.length === 1 ? selectedItems[0] : null);
   const editingItem = $derived(editing ? items.find((item) => item.id === editing!.id) ?? null : null);
   const showsFill = $derived(
     shapeTypes.has(tool as SketchItemType) ||
       tool === 'diagram' ||
-      Boolean(selectedItem && (shapeTypes.has(selectedItem.type) || selectedItem.type === 'diagram')),
+      selectedItems.some((item) => shapeTypes.has(item.type) || item.type === 'diagram'),
   );
   const showsTextOptions = $derived(
     tool === 'text' ||
       tool === 'diagram' ||
-      Boolean(
-        selectedItem &&
-          (selectedItem.type === 'text' || selectedItem.type === 'diagram'),
-      ),
+      selectedItems.some((item) => item.type === 'text' || item.type === 'diagram'),
   );
   const showsWidth = $derived(
-    tool !== 'select' && tool !== 'hand' && tool !== 'text' && tool !== 'eraser',
+    (tool !== 'select' && tool !== 'hand' && tool !== 'text' && tool !== 'eraser') ||
+      (tool === 'select' && selectedItems.some((item) => item.type !== 'text' && item.type !== 'image')),
   );
   const zoomPercent = $derived(Math.round(view.zoom * 100));
-  const menuItems = $derived<ContextMenuItem[]>(menu ? buildMenu(menu.itemId) : []);
+  const menuItems = $derived<ContextMenuItem[]>(menu ? buildMenu(menu.itemIds) : []);
   const editorStyle = $derived.by(() => {
     void editorSyncTick;
     const item = editingItem;
@@ -257,20 +262,28 @@
   };
   type Manipulation = {
     kind: 'move' | 'resize';
-    itemId: string;
+    itemIds: string[];
     handle?: SketchHandle;
     start: SketchPoint;
-    initial: SketchItem;
+    initials: SketchItem[];
     pointerId: number;
     historyPushed: boolean;
+  };
+  type MarqueeGesture = {
+    start: SketchPoint;
+    end: SketchPoint;
+    pointerId: number;
+    additive: boolean;
+    baseIds: string[];
   };
   type EraseGesture = { pointerId: number; historyPushed: boolean };
 
   let frame = 0;
   let panGesture: PanGesture | null = null;
   let manipulation: Manipulation | null = null;
+  let marquee: MarqueeGesture | null = null;
   let erasing: EraseGesture | null = null;
-  let draft: Draft | null = null;
+  let draft = $state.raw<Draft | null>(null);
   let linking: LinkGesture | null = null;
   let guides: { x?: number; y?: number } = {};
   let hoveredNodeId: string | null = null;
@@ -342,7 +355,7 @@
     view.zoom;
     view.grid;
     view.snap;
-    selectedId;
+    selectedIds;
     tool;
     strokeWidth;
     color;
@@ -355,7 +368,7 @@
 
   $effect(() => {
     project.id;
-    selectedId = null;
+    selectedIds = [];
     editing = null;
     undoStack = [];
     redoStack = [];
@@ -363,6 +376,7 @@
     failedImages.clear();
     draft = null;
     linking = null;
+    marquee = null;
     guides = {};
     panGesture = null;
     manipulation = null;
@@ -402,7 +416,11 @@
     if (linking) drawLinkPreview(context, linking);
     context.restore();
 
-    if (selectedItem && tool === 'select' && !editing) drawSelection(context, selectedItem);
+    if (tool === 'select' && !editing) {
+      if (selectedItems.length === 1) drawSelection(context, selectedItems[0]);
+      else if (selectedItems.length > 1) drawMultiSelection(context, selectedItems);
+      if (marquee) drawMarquee(context, marquee);
+    }
     drawGuides(context, w, h);
   }
 
@@ -914,6 +932,66 @@
     context.restore();
   }
 
+  function drawMultiSelection(context: CanvasRenderingContext2D, selected: SketchItem[]): void {
+    const zoom = view.zoom;
+    context.save();
+    context.strokeStyle = hexWithAlpha(colors.accent, 0.55);
+    context.lineWidth = 1;
+    context.setLineDash([]);
+    for (const item of selected) {
+      const bounds = selectionBounds(item);
+      const sx = bounds.x * zoom + view.x;
+      const sy = bounds.y * zoom + view.y;
+      const sw = bounds.w * zoom;
+      const sh = bounds.h * zoom;
+      context.strokeRect(sx - 0.5, sy - 0.5, sw + 1, sh + 1);
+    }
+    const group = sketchBounds(selected, items);
+    if (group) {
+      const sx = group.x * zoom + view.x - 4;
+      const sy = group.y * zoom + view.y - 4;
+      const sw = group.w * zoom + 8;
+      const sh = group.h * zoom + 8;
+      context.fillStyle = hexWithAlpha(colors.accent, 0.04);
+      context.fillRect(sx, sy, sw, sh);
+      context.strokeStyle = colors.accent;
+      context.lineWidth = 1.25;
+      context.setLineDash([5, 4]);
+      context.strokeRect(sx - 0.5, sy - 0.5, sw + 1, sh + 1);
+    }
+    context.restore();
+  }
+
+  function drawMarquee(context: CanvasRenderingContext2D, active: MarqueeGesture): void {
+    const rect = rectFromPoints(active.start, active.end);
+    const zoom = view.zoom;
+    const sx = rect.x * zoom + view.x;
+    const sy = rect.y * zoom + view.y;
+    const sw = rect.w * zoom;
+    const sh = rect.h * zoom;
+    if (Math.hypot(sw, sh) < 3) return;
+
+    const preview = itemsInRect(items, rect);
+    context.save();
+    context.strokeStyle = hexWithAlpha(colors.accent, 0.7);
+    context.lineWidth = 1;
+    for (const item of preview) {
+      const bounds = selectionBounds(item);
+      context.strokeRect(
+        bounds.x * zoom + view.x - 0.5,
+        bounds.y * zoom + view.y - 0.5,
+        bounds.w * zoom + 1,
+        bounds.h * zoom + 1,
+      );
+    }
+    context.fillStyle = hexWithAlpha(colors.accent, 0.12);
+    context.strokeStyle = colors.accent;
+    context.lineWidth = 1.25;
+    context.fillRect(sx, sy, sw, sh);
+    context.strokeRect(Math.round(sx) + 0.5, Math.round(sy) + 0.5, Math.round(sw), Math.round(sh));
+    context.restore();
+  }
+
   /* ---------------- coordenadas e seleção ---------------- */
 
   function toWorld(clientX: number, clientY: number): SketchPoint {
@@ -960,6 +1038,10 @@
       canvas.style.cursor = 'grab';
       return;
     }
+    if (marquee) {
+      canvas.style.cursor = 'crosshair';
+      return;
+    }
     if (manipulation) {
       canvas.style.cursor = manipulation.kind === 'resize' && manipulation.handle
         ? handleCursor(manipulation.handle)
@@ -996,7 +1078,7 @@
     store.updateSketch((sketch) => {
       sketch.items = cloneSketchItems(previous);
     });
-    selectedId = null;
+    selectedIds = [];
     scheduleDraw();
   }
 
@@ -1008,7 +1090,7 @@
     store.updateSketch((sketch) => {
       sketch.items = cloneSketchItems(next);
     });
-    selectedId = null;
+    selectedIds = [];
     scheduleDraw();
   }
 
@@ -1018,7 +1100,7 @@
     if (editing) commitEditing();
     tool = next;
     menu = null;
-    if (next !== 'select' && next !== 'text' && next !== 'diagram') selectedId = null;
+    if (next !== 'select' && next !== 'text' && next !== 'diagram') selectedIds = [];
     scheduleDraw();
     updateCursor();
   }
@@ -1043,14 +1125,18 @@
     }
   }
 
-  function applyToSelected(patch: Partial<SketchItem>): void {
-    const current = selectedItem;
-    if (!current) return;
+  function applyToSelected(
+    patch: Partial<SketchItem>,
+    predicate?: (item: SketchItem) => boolean,
+  ): void {
+    const targets = predicate ? selectedItems.filter(predicate) : selectedItems;
+    if (targets.length === 0) return;
     if (!(tool === 'select' || tool === 'text' || tool === 'diagram')) return;
+    const ids = new Set(targets.map((item) => item.id));
     pushUndo();
-    const target = project.sketch.items.find((item) => item.id === current.id);
-    if (!target) return;
-    Object.assign(target, patch);
+    for (const item of project.sketch.items) {
+      if (ids.has(item.id)) Object.assign(item, patch);
+    }
     store.save();
     scheduleDraw();
   }
@@ -1058,46 +1144,48 @@
   function pickColor(value: string): void {
     colorTouched = true;
     color = value;
-    applyToSelected({ color: value });
+    applyToSelected({ color: value }, (item) => item.type !== 'image');
   }
 
   function pickFillColor(value: string): void {
     fillColorTouched = true;
     fillColor = value;
     fill = true;
-    if (selectedItem && (shapeTypes.has(selectedItem.type) || selectedItem.type === 'diagram')) {
-      applyToSelected({ fill: true, fillColor: value });
-    }
+    applyToSelected(
+      { fill: true, fillColor: value },
+      (item) => shapeTypes.has(item.type) || item.type === 'diagram',
+    );
   }
 
   function setWidth(value: number): void {
     const safe = Math.min(20, Math.max(1, Math.round(value) || 4));
     strokeWidth = safe;
-    applyToSelected({ width: safe });
+    applyToSelected({ width: safe }, (item) => item.type !== 'text' && item.type !== 'image');
   }
 
   function toggleFill(): void {
     fill = !fill;
-    if (selectedItem && (shapeTypes.has(selectedItem.type) || selectedItem.type === 'diagram')) {
-      applyToSelected({ fill, ...(fill && fillColor ? { fillColor } : {}) });
-    }
+    applyToSelected(
+      { fill, ...(fill && fillColor ? { fillColor } : {}) },
+      (item) => shapeTypes.has(item.type) || item.type === 'diagram',
+    );
   }
 
   function setFontSize(value: number): void {
     const safe = Math.min(400, Math.max(6, Math.round(value) || 16));
     fontSize = safe;
-    applyToSelected({ fontSize: safe });
+    applyToSelected({ fontSize: safe }, (item) => item.type === 'text' || item.type === 'diagram');
   }
 
   function toggleBold(): void {
     const next = fontWeight >= 600 ? 400 : 700;
     fontWeight = next;
-    applyToSelected({ fontWeight: next });
+    applyToSelected({ fontWeight: next }, (item) => item.type === 'text' || item.type === 'diagram');
   }
 
   function setTextAlign(value: SketchTextAlign): void {
     textAlign = value;
-    applyToSelected({ align: value });
+    applyToSelected({ align: value }, (item) => item.type === 'text' || item.type === 'diagram');
   }
 
   function measureTextHeight(text: string, width: number, item: { fontSize?: number; fontWeight?: number }): number {
@@ -1120,7 +1208,7 @@
     if (editing) commitEditing();
     const item = project.sketch.items.find((candidate) => candidate.id === itemId);
     if (!item || (item.type !== 'text' && item.type !== 'diagram')) return;
-    selectedId = itemId;
+    selectedIds = [itemId];
     editing = { id: itemId, isNew };
     editorValue = item.text ?? '';
     void (async () => {
@@ -1154,7 +1242,7 @@
           sketch.items = sketch.items.filter((item) => item.id !== current.id);
         });
         if (undoStack.length > 0) undoStack = undoStack.slice(0, -1);
-        if (selectedId === current.id) selectedId = null;
+        selectedIds = selectedIds.filter((id) => id !== current.id);
       } else if ((target.text ?? '') !== '') {
         pushUndo();
         target.text = '';
@@ -1184,7 +1272,7 @@
         sketch.items = sketch.items.filter((item) => item.id !== current.id);
       });
       if (undoStack.length > 0) undoStack = undoStack.slice(0, -1);
-      if (selectedId === current.id) selectedId = null;
+      selectedIds = selectedIds.filter((id) => id !== current.id);
     }
     scheduleDraw();
   }
@@ -1209,73 +1297,83 @@
 
   /* ---------------- ações de itens ---------------- */
 
-  function deleteItem(id: string): void {
-    if (!project.sketch.items.some((item) => item.id === id)) return;
+  function deleteItems(ids: string[]): void {
+    if (ids.length === 0) return;
+    const doomed = new Set(ids);
+    if (!project.sketch.items.some((item) => doomed.has(item.id))) return;
     pushUndo();
     store.updateSketch((sketch) => {
-      sketch.items = sketch.items.filter((item) => item.id !== id);
+      sketch.items = sketch.items.filter((item) => !doomed.has(item.id));
     });
-    if (selectedId === id) selectedId = null;
+    selectedIds = selectedIds.filter((id) => !doomed.has(id));
     scheduleDraw();
   }
 
   function deleteSelected(): void {
-    if (selectedId) deleteItem(selectedId);
+    deleteItems(selectedIds);
   }
 
-  function duplicateItem(id: string): void {
-    const source = project.sketch.items.find((item) => item.id === id);
-    if (!source) return;
-    const copy = duplicateSketchItem(source);
+  function duplicateItems(ids: string[]): void {
+    const idSet = new Set(ids);
+    const sources = project.sketch.items.filter((item) => idSet.has(item.id));
+    if (sources.length === 0) return;
+    const copies = duplicateSketchItems(sources);
     pushUndo();
     store.updateSketch((sketch) => {
-      sketch.items = [...sketch.items, copy];
+      sketch.items = [...sketch.items, ...copies];
     });
-    selectedId = copy.id;
-    syncControlsFromItem(copy);
+    selectedIds = copies.map((copy) => copy.id);
+    if (copies.length === 1) syncControlsFromItem(copies[0]);
     scheduleDraw();
   }
 
   function duplicateSelected(): void {
-    if (selectedId) duplicateItem(selectedId);
+    duplicateItems(selectedIds);
   }
 
   function copySelected(): void {
-    const source = selectedItem;
-    if (!source) return;
-    clipboardItem = { ...source, ...(source.points ? { points: [...source.points] } : {}) };
-    store.notify('Objeto copiado.');
+    if (selectedItems.length === 0) return;
+    clipboardItems = cloneSketchItems(selectedItems);
+    store.notify(
+      clipboardItems.length === 1
+        ? 'Objeto copiado.'
+        : `${clipboardItems.length} objetos copiados.`,
+    );
   }
 
   function cutSelected(): void {
-    if (!selectedItem) return;
+    if (selectedItems.length === 0) return;
     copySelected();
     deleteSelected();
   }
 
   function pasteItem(): void {
-    if (!clipboardItem) return;
-    const copy = duplicateSketchItem(clipboardItem, 22);
+    if (clipboardItems.length === 0) return;
+    const copies = duplicateSketchItems(clipboardItems, 22);
     pushUndo();
     store.updateSketch((sketch) => {
-      sketch.items = [...sketch.items, copy];
+      sketch.items = [...sketch.items, ...copies];
     });
-    selectedId = copy.id;
+    selectedIds = copies.map((copy) => copy.id);
     tool = 'select';
-    syncControlsFromItem(copy);
+    if (copies.length === 1) syncControlsFromItem(copies[0]);
     scheduleDraw();
     updateCursor();
   }
 
   function nudgeSelected(dx: number, dy: number): void {
-    const current = selectedItem;
-    if (!current) return;
-    if (current.type === 'arrow' && current.fromId && current.toId) return;
-    const target = project.sketch.items.find((item) => item.id === current.id);
-    if (!target) return;
+    const movableIds = new Set(
+      selectedItems
+        .filter((item) => !(item.type === 'arrow' && item.fromId && item.toId))
+        .map((item) => item.id),
+    );
+    if (movableIds.size === 0) return;
     pushUndo();
-    target.x = current.x + dx;
-    target.y = current.y + dy;
+    for (const item of project.sketch.items) {
+      if (!movableIds.has(item.id)) continue;
+      item.x += dx;
+      item.y += dy;
+    }
     store.save();
     scheduleDraw();
   }
@@ -1330,17 +1428,15 @@
     store.notify('Quadro exportado como PNG.');
   }
 
-  function reorderItem(id: string, toFront: boolean): void {
+  function reorderItems(ids: string[], toFront: boolean): void {
+    const idSet = new Set(ids);
     const current = project.sketch.items;
-    const index = current.findIndex((item) => item.id === id);
-    if (index < 0) return;
-    if (toFront && index === current.length - 1) return;
-    if (!toFront && index === 0) return;
+    const picked = current.filter((item) => idSet.has(item.id));
+    if (picked.length === 0) return;
+    const rest = current.filter((item) => !idSet.has(item.id));
+    const next = toFront ? [...rest, ...picked] : [...picked, ...rest];
+    if (!next.some((item, index) => item.id !== current[index].id)) return;
     pushUndo();
-    const next = [...current];
-    const [item] = next.splice(index, 1);
-    if (toFront) next.push(item);
-    else next.unshift(item);
     store.updateSketch((sketch) => {
       sketch.items = next;
     });
@@ -1353,7 +1449,7 @@
     store.updateSketch((sketch) => {
       sketch.items = [];
     });
-    selectedId = null;
+    selectedIds = [];
     scheduleDraw();
   }
 
@@ -1458,7 +1554,7 @@
     store.updateSketch((sketch) => {
       sketch.items = [...sketch.items, item];
     });
-    selectedId = item.id;
+    selectedIds = [item.id];
     tool = 'select';
     scheduleDraw();
   }
@@ -1548,7 +1644,7 @@
     store.updateSketch((sketch) => {
       sketch.items = sketch.items.filter((item) => !doomed.has(item.id));
     });
-    if (selectedId && doomed.has(selectedId)) selectedId = null;
+    selectedIds = selectedIds.filter((id) => !doomed.has(id));
     scheduleDraw();
   }
 
@@ -1588,10 +1684,10 @@
         if (handle) {
           manipulation = {
             kind: 'resize',
-            itemId: current.id,
+            itemIds: [current.id],
             handle,
             start: world,
-            initial: { ...current, ...(current.points ? { points: [...current.points] } : {}) },
+            initials: cloneSketchItems([current]),
             pointerId: event.pointerId,
             historyPushed: false,
           };
@@ -1602,25 +1698,52 @@
       }
       const hit = hitTopItem(project.sketch.items, world, zoom);
       if (hit) {
-        selectedId = hit.id;
-        syncControlsFromItem(hit);
-        const locked = hit.type === 'arrow' && Boolean(hit.fromId && hit.toId);
-        if (!locked) {
+        if (event.shiftKey) {
+          selectedIds = selectedSet.has(hit.id)
+            ? selectedIds.filter((id) => id !== hit.id)
+            : [...selectedIds, hit.id];
+          if (selectedIds.length === 1) {
+            const only = project.sketch.items.find((item) => item.id === selectedIds[0]);
+            if (only) syncControlsFromItem(only);
+          }
+          updateCursor(true, null);
+          scheduleDraw();
+          return;
+        }
+        if (!selectedSet.has(hit.id)) {
+          selectedIds = [hit.id];
+          syncControlsFromItem(hit);
+        }
+        const activeIds = selectedSet.has(hit.id) ? selectedIds : [hit.id];
+        const activeSet = new Set(activeIds);
+        const moving = project.sketch.items.filter(
+          (item) => activeSet.has(item.id) && !(item.type === 'arrow' && item.fromId && item.toId),
+        );
+        if (moving.length > 0) {
           manipulation = {
             kind: 'move',
-            itemId: hit.id,
+            itemIds: moving.map((item) => item.id),
             start: world,
-            initial: { ...hit, ...(hit.points ? { points: [...hit.points] } : {}) },
+            initials: cloneSketchItems(moving),
             pointerId: event.pointerId,
             historyPushed: false,
           };
           capture(event.pointerId);
         }
-        updateCursor(!locked, null);
+        updateCursor(moving.length > 0, null);
         scheduleDraw();
         return;
       }
-      selectedId = null;
+      const baseIds = event.shiftKey ? [...selectedIds] : [];
+      if (!event.shiftKey) selectedIds = [];
+      marquee = {
+        start: world,
+        end: world,
+        pointerId: event.pointerId,
+        additive: event.shiftKey,
+        baseIds,
+      };
+      capture(event.pointerId);
       scheduleDraw();
       updateCursor();
       return;
@@ -1645,7 +1768,7 @@
       store.updateSketch((sketch) => {
         sketch.items = [...sketch.items, item];
       });
-      selectedId = item.id;
+      selectedIds = [item.id];
       tool = 'select';
       startEditing(item.id, true);
       updateCursor();
@@ -1661,7 +1784,7 @@
           end: world,
           pointerId: event.pointerId,
         };
-        selectedId = existing.id;
+        selectedIds = [existing.id];
         capture(event.pointerId);
         scheduleDraw();
         return;
@@ -1683,7 +1806,7 @@
       store.updateSketch((sketch) => {
         sketch.items = [...sketch.items, item];
       });
-      selectedId = item.id;
+      selectedIds = [item.id];
       tool = 'select';
       syncControlsFromItem(item);
       startEditing(item.id, true);
@@ -1737,6 +1860,12 @@
       return;
     }
 
+    if (marquee && event.pointerId === marquee.pointerId) {
+      marquee.end = toWorld(event.clientX, event.clientY);
+      scheduleDraw();
+      return;
+    }
+
     if (manipulation && event.pointerId === manipulation.pointerId) {
       const world = toWorld(event.clientX, event.clientY);
       const zoom = project.sketch.view.zoom;
@@ -1749,39 +1878,42 @@
         pushUndo();
         manipulation.historyPushed = true;
       }
-      const target = project.sketch.items.find((item) => item.id === manipulation!.itemId);
-      if (!target) return;
       if (manipulation.kind === 'move') {
-        let nextX = manipulation.initial.x + deltaWorldX;
-        let nextY = manipulation.initial.y + deltaWorldY;
+        let dx = deltaWorldX;
+        let dy = deltaWorldY;
         guides = {};
         if (view.snap) {
-          const gridStep = view.grid ? gridStepForZoom(zoom) : null;
-          const snapped = snapMove(
-            {
-              x: manipulation.initial.x,
-              y: manipulation.initial.y,
-              w: manipulation.initial.w,
-              h: manipulation.initial.h,
-            },
-            deltaWorldX,
-            deltaWorldY,
-            project.sketch.items,
-            manipulation.itemId,
-            8 / zoom,
-            gridStep,
-          );
-          nextX = manipulation.initial.x + snapped.dx;
-          nextY = manipulation.initial.y + snapped.dy;
-          guides = {
-            ...(snapped.guideX !== undefined ? { x: snapped.guideX } : {}),
-            ...(snapped.guideY !== undefined ? { y: snapped.guideY } : {}),
-          };
+          const bounds = sketchBounds(manipulation.initials, project.sketch.items);
+          if (bounds) {
+            const gridStep = view.grid ? gridStepForZoom(zoom) : null;
+            const snapped = snapMove(
+              bounds,
+              deltaWorldX,
+              deltaWorldY,
+              project.sketch.items,
+              new Set(selectedIds),
+              8 / zoom,
+              gridStep,
+            );
+            dx = snapped.dx;
+            dy = snapped.dy;
+            guides = {
+              ...(snapped.guideX !== undefined ? { x: snapped.guideX } : {}),
+              ...(snapped.guideY !== undefined ? { y: snapped.guideY } : {}),
+            };
+          }
         }
-        target.x = nextX;
-        target.y = nextY;
-      } else if (manipulation.handle) {
-        const initial = manipulation.initial;
+        const byId = new Map(project.sketch.items.map((item) => [item.id, item]));
+        for (const initial of manipulation.initials) {
+          const target = byId.get(initial.id);
+          if (!target) continue;
+          target.x = initial.x + dx;
+          target.y = initial.y + dy;
+        }
+      } else if (manipulation.handle && manipulation.initials[0]) {
+        const initial = manipulation.initials[0];
+        const target = project.sketch.items.find((item) => item.id === initial.id);
+        if (!target) return;
         const keepAspect = event.shiftKey;
         const resized =
           initial.type === 'text' && keepAspect
@@ -1846,7 +1978,7 @@
     store.updateSketch((sketch) => {
       sketch.items = [...sketch.items, item];
     });
-    selectedId = item.id;
+    selectedIds = [item.id];
     scheduleDraw();
   }
 
@@ -1880,6 +2012,33 @@
     if (panGesture && event.pointerId === panGesture.pointerId) {
       panGesture = null;
       store.save();
+      updateCursor();
+      return;
+    }
+
+    if (marquee && event.pointerId === marquee.pointerId) {
+      const finished = marquee;
+      marquee = null;
+      const end = toWorld(event.clientX, event.clientY);
+      const dx = (end.x - finished.start.x) * project.sketch.view.zoom;
+      const dy = (end.y - finished.start.y) * project.sketch.view.zoom;
+      if (Math.hypot(dx, dy) >= 3) {
+        const rect = rectFromPoints(finished.start, end);
+        const hits = itemsInRect(project.sketch.items, rect).map((item) => item.id);
+        if (finished.additive) {
+          const combined = new Set([...finished.baseIds, ...hits]);
+          selectedIds = project.sketch.items
+            .filter((item) => combined.has(item.id))
+            .map((item) => item.id);
+        } else {
+          selectedIds = hits;
+        }
+        if (selectedIds.length === 1) {
+          const only = project.sketch.items.find((item) => item.id === selectedIds[0]);
+          if (only) syncControlsFromItem(only);
+        }
+      }
+      scheduleDraw();
       updateCursor();
       return;
     }
@@ -1944,6 +2103,7 @@
   function onPointerCancel(): void {
     panGesture = null;
     manipulation = null;
+    marquee = null;
     erasing = null;
     draft = null;
     linking = null;
@@ -1960,7 +2120,7 @@
     if (!hit) return;
     if (hit.type === 'text' || hit.type === 'diagram') {
       event.preventDefault();
-      selectedId = hit.id;
+      selectedIds = [hit.id];
       startEditing(hit.id, false);
     }
   }
@@ -1971,10 +2131,14 @@
     const world = toWorld(event.clientX, event.clientY);
     const hit = hitTopItem(project.sketch.items, world, project.sketch.view.zoom);
     if (hit) {
-      selectedId = hit.id;
-      syncControlsFromItem(hit);
-    } else selectedId = null;
-    menu = { x: event.clientX, y: event.clientY, itemId: hit?.id ?? null };
+      if (!selectedSet.has(hit.id)) {
+        selectedIds = [hit.id];
+        syncControlsFromItem(hit);
+      }
+    } else {
+      selectedIds = [];
+    }
+    menu = { x: event.clientX, y: event.clientY, itemIds: hit ? [...selectedIds] : [] };
     scheduleDraw();
   }
 
@@ -1991,26 +2155,54 @@
     });
   }
 
-  function buildMenu(itemId: string | null): ContextMenuItem[] {
-    if (itemId) {
-      const item = project.sketch.items.find((candidate) => candidate.id === itemId);
+  function buildMenu(itemIds: string[]): ContextMenuItem[] {
+    if (itemIds.length > 1) {
+      return [
+        { id: 'copy', label: `Copiar (${itemIds.length})`, icon: Copy, hint: 'Ctrl+C' },
+        { id: 'cut', label: `Recortar (${itemIds.length})`, icon: Scissors, hint: 'Ctrl+X' },
+        {
+          id: 'duplicate',
+          label: `Duplicar (${itemIds.length})`,
+          icon: CopyPlus,
+          hint: 'Ctrl+D',
+          separated: true,
+        },
+        { id: 'front', label: 'Trazer para frente', icon: BringToFront },
+        { id: 'back', label: 'Enviar para trás', icon: SendToBack },
+        {
+          id: 'delete',
+          label: `Excluir (${itemIds.length})`,
+          icon: Trash2,
+          hint: 'Del',
+          danger: true,
+          separated: true,
+        },
+      ];
+    }
+    if (itemIds.length === 1) {
+      const item = project.sketch.items.find((candidate) => candidate.id === itemIds[0]);
       const editableText = item && (item.type === 'text' || item.type === 'diagram');
       return [
         ...(editableText
           ? [{ id: 'edit', label: 'Editar texto', icon: Type, hint: 'Duplo clique' }]
           : []),
         { id: 'copy', label: 'Copiar', icon: Copy, hint: 'Ctrl+C', separated: editableText },
-        { id: 'duplicate', label: 'Duplicar', icon: Copy, hint: 'Ctrl+D', separated: true },
+        { id: 'cut', label: 'Recortar', icon: Scissors, hint: 'Ctrl+X' },
+        { id: 'duplicate', label: 'Duplicar', icon: CopyPlus, hint: 'Ctrl+D', separated: true },
         { id: 'front', label: 'Trazer para frente', icon: BringToFront },
         { id: 'back', label: 'Enviar para trás', icon: SendToBack },
         { id: 'delete', label: 'Excluir', icon: Trash2, hint: 'Del', danger: true, separated: true },
       ];
     }
+    const pasteLabel =
+      clipboardItems.length > 1
+        ? 'Colar objetos'
+        : clipboardItems.length === 1
+          ? 'Colar objeto'
+          : 'Colar imagem';
     return [
       { id: 'image', label: 'Inserir imagem', icon: ImagePlus },
-      clipboardItem
-        ? { id: 'paste', label: 'Colar objeto', icon: ClipboardPaste, hint: 'Ctrl+V' }
-        : { id: 'paste', label: 'Colar imagem', icon: ClipboardPaste, hint: 'Ctrl+V' },
+      { id: 'paste', label: pasteLabel, icon: ClipboardPaste, hint: 'Ctrl+V' },
       { id: 'grid', label: view.grid ? 'Ocultar grade' : 'Mostrar grade', icon: Grid3x3, separated: true },
       { id: 'snap', label: view.snap ? 'Desligar ímã' : 'Ligar ímã', icon: Magnet },
       { id: 'export', label: 'Exportar PNG', icon: Download },
@@ -2030,16 +2222,17 @@
     const current = menu;
     menu = null;
     if (!current) return;
-    const itemId = current.itemId;
-    if (id === 'edit' && itemId) startEditing(itemId, false);
-    else if (id === 'copy' && itemId) copySelected();
-    else if (id === 'duplicate' && itemId) duplicateItem(itemId);
-    else if (id === 'front' && itemId) reorderItem(itemId, true);
-    else if (id === 'back' && itemId) reorderItem(itemId, false);
-    else if (id === 'delete' && itemId) deleteItem(itemId);
+    const itemIds = current.itemIds;
+    if (id === 'edit' && itemIds.length === 1) startEditing(itemIds[0], false);
+    else if (id === 'copy' && itemIds.length > 0) copySelected();
+    else if (id === 'cut' && itemIds.length > 0) cutSelected();
+    else if (id === 'duplicate' && itemIds.length > 0) duplicateItems(itemIds);
+    else if (id === 'front' && itemIds.length > 0) reorderItems(itemIds, true);
+    else if (id === 'back' && itemIds.length > 0) reorderItems(itemIds, false);
+    else if (id === 'delete' && itemIds.length > 0) deleteItems(itemIds);
     else if (id === 'image') openImagePicker();
     else if (id === 'paste') {
-      if (clipboardItem) pasteItem();
+      if (clipboardItems.length > 0) pasteItem();
       else void pasteFromClipboard();
     }
     else if (id === 'grid') toggleGrid();
@@ -2100,27 +2293,39 @@
         redo();
         return;
       }
+      if (mod && key === 'a') {
+        if (project.sketch.items.length > 0) {
+          event.preventDefault();
+          if (editing) commitEditing();
+          tool = 'select';
+          selectedIds = project.sketch.items.map((item) => item.id);
+          if (selectedIds.length === 1) syncControlsFromItem(project.sketch.items[0]);
+          scheduleDraw();
+          updateCursor();
+        }
+        return;
+      }
       if (mod && key === 'd') {
         event.preventDefault();
         duplicateSelected();
         return;
       }
       if (mod && key === 'c') {
-        if (selectedId) {
+        if (selectedIds.length > 0) {
           event.preventDefault();
           copySelected();
         }
         return;
       }
       if (mod && key === 'x') {
-        if (selectedId) {
+        if (selectedIds.length > 0) {
           event.preventDefault();
           cutSelected();
         }
         return;
       }
       if (mod && key === 'v') {
-        if (clipboardItem) {
+        if (clipboardItems.length > 0) {
           event.preventDefault();
           pasteItem();
         }
@@ -2144,13 +2349,13 @@
       if (mod || event.altKey) return;
 
       if (event.key === 'Delete' || event.key === 'Backspace') {
-        if (selectedId) {
+        if (selectedIds.length > 0) {
           event.preventDefault();
           deleteSelected();
         }
         return;
       }
-      if (event.key.startsWith('Arrow') && selectedId) {
+      if (event.key.startsWith('Arrow') && selectedIds.length > 0) {
         event.preventDefault();
         const step = event.shiftKey ? 10 : 1;
         if (event.key === 'ArrowLeft') nudgeSelected(-step, 0);
@@ -2161,10 +2366,12 @@
       }
       if (event.key === 'Escape') {
         menu = null;
-        selectedId = null;
+        selectedIds = [];
         draft = null;
+        marquee = null;
         activePointer = null;
         scheduleDraw();
+        updateCursor();
         return;
       }
       if (event.code === 'Space') {
@@ -2269,7 +2476,7 @@
       onpointerup={onPointerUp}
       onpointercancel={onPointerCancel}
       onpointerleave={() => {
-        if (!panGesture && !manipulation && !draft && !linking) updateCursor();
+        if (!panGesture && !manipulation && !draft && !linking && !marquee) updateCursor();
       }}
       ondblclick={onDoubleClick}
       oncontextmenu={onContextMenu}
@@ -2497,6 +2704,71 @@
       {/if}
     </div>
 
+    {#if selectedItems.length > 1 && tool === 'select' && !editing}
+      <div class="selectionbar" role="toolbar" aria-label="Ações da seleção">
+        <span class="sel-count">{selectedItems.length} selecionados</span>
+        <span class="tool-sep" aria-hidden="true"></span>
+        <button
+          type="button"
+          class="tool-btn"
+          aria-label="Copiar seleção"
+          title="Copiar (Ctrl+C)"
+          onclick={copySelected}
+        >
+          <Copy size={14} strokeWidth={1.8} />
+        </button>
+        <button
+          type="button"
+          class="tool-btn"
+          aria-label="Duplicar seleção"
+          title="Duplicar (Ctrl+D)"
+          onclick={duplicateSelected}
+        >
+          <CopyPlus size={14} strokeWidth={1.8} />
+        </button>
+        <button
+          type="button"
+          class="tool-btn"
+          aria-label="Trazer seleção para frente"
+          title="Trazer para frente"
+          onclick={() => reorderItems(selectedIds, true)}
+        >
+          <BringToFront size={14} strokeWidth={1.8} />
+        </button>
+        <button
+          type="button"
+          class="tool-btn"
+          aria-label="Enviar seleção para trás"
+          title="Enviar para trás"
+          onclick={() => reorderItems(selectedIds, false)}
+        >
+          <SendToBack size={14} strokeWidth={1.8} />
+        </button>
+        <span class="tool-sep" aria-hidden="true"></span>
+        <button
+          type="button"
+          class="tool-btn sel-btn--danger"
+          aria-label="Excluir seleção"
+          title="Excluir (Del)"
+          onclick={deleteSelected}
+        >
+          <Trash2 size={14} strokeWidth={1.8} />
+        </button>
+        <button
+          type="button"
+          class="tool-btn"
+          aria-label="Limpar seleção"
+          title="Limpar seleção (Esc)"
+          onclick={() => {
+            selectedIds = [];
+            scheduleDraw();
+          }}
+        >
+          <X size={14} strokeWidth={1.8} />
+        </button>
+      </div>
+    {/if}
+
     <div class="zoombar" role="group" aria-label="Zoom">
       <button type="button" class="zoom-btn" aria-label="Diminuir zoom" title="Diminuir zoom" onclick={() => zoomByButton(1 / 1.2)}>
         <ZoomOut size={14} strokeWidth={1.8} />
@@ -2512,7 +2784,7 @@
       </button>
     </div>
 
-    {#if project.sketch.items.length === 0}
+    {#if project.sketch.items.length === 0 && !draft}
       <div class="empty-hint" aria-hidden="true">
         <strong>Rascunhe à vontade</strong>
         <span>Desenhe, crie formas, textos, diagramas ou solte uma imagem aqui.</span>
@@ -2540,7 +2812,11 @@
     <ContextMenu
       x={menu.x}
       y={menu.y}
-      label={menu.itemId ? 'Ações do objeto' : 'Ações do quadro'}
+      label={menu.itemIds.length > 1
+        ? `Ações dos ${menu.itemIds.length} objetos selecionados`
+        : menu.itemIds.length === 1
+          ? 'Ações do objeto'
+          : 'Ações do quadro'}
       items={menuItems}
       onpick={onMenuPick}
       onclose={() => (menu = null)}
@@ -2612,6 +2888,7 @@
 
   .toolbar,
   .options,
+  .selectionbar,
   .zoombar {
     position: absolute;
     z-index: 10;
@@ -3025,6 +3302,30 @@
     background: color-mix(in srgb, var(--surface) 78%, transparent);
   }
 
+  .selectionbar {
+    left: 50%;
+    bottom: 14px;
+    transform: translateX(-50%);
+    gap: 2px;
+    padding: 4px 6px;
+    max-width: calc(100% - 24px);
+    overflow-x: auto;
+    border-radius: 9px;
+  }
+
+  .sel-count {
+    padding: 0 6px;
+    font-size: 11px;
+    font-weight: 500;
+    color: var(--foreground);
+    white-space: nowrap;
+  }
+
+  .sel-btn--danger:hover:not(:disabled) {
+    background: var(--danger-soft);
+    color: var(--danger);
+  }
+
   .zoombar {
     right: 14px;
     bottom: 14px;
@@ -3129,6 +3430,10 @@
   @media (max-width: 760px) {
     .options {
       top: 52px;
+    }
+
+    .selectionbar {
+      bottom: 56px;
     }
 
     .width-slider {

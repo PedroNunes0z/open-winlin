@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { Upload } from '@lucide/svelte';
+  import { importBackup } from '$lib/backup';
   import {
     FILE_KINDS,
     fileKind,
@@ -8,12 +10,14 @@
     type FileKind,
   } from '$lib/formats';
   import { modals } from '$lib/modals.svelte';
-  import { readTextFile, revealPath } from '$lib/native';
+  import { openTextFile, readTextFile, revealPath } from '$lib/native';
   import { fillTemplateVariables, formatBytes, isTextFileName } from '$lib/utils';
   import { store, type MentionTarget } from '$lib/workspace.svelte';
   import FileKindIcon from './FileKindIcon.svelte';
   import Button from './ui/Button.svelte';
   import Dialog from './ui/Dialog.svelte';
+  import RadioGroup, { type RadioOption } from './ui/RadioGroup.svelte';
+  import Select, { type SelectOption } from './ui/Select.svelte';
 
   let projectName = $state('');
   let promptName = $state('');
@@ -28,6 +32,16 @@
   let mentionTarget = $state<MentionTarget | null>(null);
 
   const pickedInfo = $derived(fileKindInfo(promptKind));
+  const kindOptions: RadioOption<FileKind>[] = FILE_KINDS.map((entry) => ({
+    value: entry.kind,
+    label: entry.label,
+    badge: `.${entry.extension}`,
+    description: entry.description,
+  }));
+  const folderOptions = $derived<SelectOption<string>[]>([
+    { value: '', label: 'Raiz do projeto' },
+    ...store.promptFolderOptions.map((folder) => ({ value: folder.id, label: folder.label })),
+  ]);
 
   $effect(() => {
     if (modals.createProject) projectName = '';
@@ -113,6 +127,13 @@
     modals.createProject = false;
   }
 
+  async function importExistingProject() {
+    const file = await openTextFile();
+    if (!file) return;
+    modals.createProject = false;
+    await importBackup(file.contents);
+  }
+
   function trackName() {
     if (hasSupportedExtension(promptName)) promptKind = fileKind(promptName);
   }
@@ -183,6 +204,16 @@
       placeholder="ex.: Cliente Aurora"
       onkeydown={(event) => event.key === 'Enter' && createProject()}
     />
+    <div class="import-divider" aria-hidden="true"><span>ou</span></div>
+    <div class="import-card">
+      <div class="import-copy">
+        <strong>Importar projeto existente</strong>
+        <span>Restaura um arquivo de backup (<code>.json</code>) com projetos, anexos, quadro e notas.</span>
+      </div>
+      <Button variant="outline" size="sm" onclick={() => void importExistingProject()}>
+        <Upload size={13} strokeWidth={1.8} /> Importar (.json)
+      </Button>
+    </div>
   {/snippet}
   {#snippet footer()}
     <Button variant="ghost" onclick={() => (modals.createProject = false)}>Cancelar</Button>
@@ -197,23 +228,19 @@
 >
   {#snippet children()}
     <span class="label" id="prompt-kind-label">Tipo do arquivo</span>
-    <div class="kind-grid" role="radiogroup" aria-labelledby="prompt-kind-label">
-      {#each FILE_KINDS as entry (entry.kind)}
-        <button
-          type="button"
-          class="kind-option"
-          role="radio"
-          aria-checked={promptKind === entry.kind}
-          data-active={promptKind === entry.kind}
-          title={entry.description}
-          onclick={() => chooseKind(entry.kind)}
-        >
-          <FileKindIcon kind={entry.kind} size={18} />
-          <span class="kind-label">{entry.label}</span>
-          <span class="kind-ext">.{entry.extension}</span>
-        </button>
-      {/each}
-    </div>
+    <RadioGroup
+      class="kind-grid"
+      labelledby="prompt-kind-label"
+      layout="grid"
+      columns={3}
+      options={kindOptions}
+      value={promptKind}
+      onchange={(kind) => chooseKind(kind)}
+    >
+      {#snippet leading(option)}
+        <FileKindIcon kind={option.value} size={16} />
+      {/snippet}
+    </RadioGroup>
     <p class="kind-hint">{pickedInfo.description}</p>
 
     <label class="label" for="prompt-name">Nome do arquivo</label>
@@ -227,12 +254,12 @@
     />
 
     <label class="label label--spaced" for="prompt-folder-create">Pasta</label>
-    <select id="prompt-folder-create" class="field" bind:value={promptFolderId}>
-      <option value="">Raiz do projeto</option>
-      {#each store.promptFolderOptions as folder (folder.id)}
-        <option value={folder.id}>{folder.label}</option>
-      {/each}
-    </select>
+    <Select
+      id="prompt-folder-create"
+      bind:value={promptFolderId}
+      options={folderOptions}
+      label="Pasta"
+    />
 
     {#if store.data.templates.length > 0}
       <span class="label label--spaced">Ou usar um modelo salvo</span>
@@ -396,58 +423,80 @@
     color: var(--muted-foreground);
   }
 
-  .kind-grid {
-    display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: 6px;
-  }
-
-  .kind-option {
+  .import-divider {
     display: flex;
     align-items: center;
-    gap: 7px;
-    min-width: 0;
-    padding: 7px 8px;
-    border: 1px solid var(--border);
-    border-radius: 7px;
-    background: var(--surface);
-    color: var(--foreground);
-    text-align: left;
-    transition:
-      border-color 120ms ease,
-      background-color 120ms ease;
-  }
-
-  .kind-option:hover {
-    border-color: var(--border-strong);
-    background: var(--surface-2);
-  }
-
-  .kind-option[data-active='true'] {
-    border-color: color-mix(in srgb, var(--accent) 46%, var(--border));
-    background: var(--accent-soft);
-    color: var(--accent);
-  }
-
-  .kind-label {
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-    font-size: 12px;
-  }
-
-  .kind-ext {
-    margin-left: auto;
-    flex: none;
-    font-family: var(--font-mono);
-    font-size: 9.5px;
+    gap: 10px;
+    margin: 14px 0 12px;
+    font-size: 11px;
     color: var(--muted-foreground);
   }
 
-  .kind-option[data-active='true'] .kind-ext {
-    color: inherit;
-    opacity: 0.8;
+  .import-divider::before,
+  .import-divider::after {
+    content: '';
+    flex: 1;
+    height: 1px;
+    background: var(--border);
+  }
+
+  .import-card {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 10px 12px;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    background: var(--surface-2);
+  }
+
+  .import-copy {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+  }
+
+  .import-copy strong {
+    font-size: 12.5px;
+    font-weight: 500;
+    color: var(--foreground);
+  }
+
+  .import-copy span {
+    font-size: 11px;
+    line-height: 1.4;
+    color: var(--muted-foreground);
+  }
+
+  .import-copy code {
+    font-family: var(--font-mono);
+    font-size: 10px;
+    padding: 0 3px;
+    border-radius: 3px;
+    background: var(--muted);
+  }
+
+  :global(.kind-grid .rg-option) {
+    gap: 7px;
+    padding: 7px 8px;
+    border-radius: 7px;
+  }
+
+  :global(.kind-grid .rg-indicator) {
+    width: 13px;
+    height: 13px;
+  }
+
+  :global(.kind-grid .rg-dot) {
+    width: 6px;
+    height: 6px;
+  }
+
+  :global(.kind-grid .rg-label) {
+    font-size: 12px;
+    font-weight: 400;
   }
 
   .template-list {
@@ -514,8 +563,13 @@
   }
 
   @media (max-width: 520px) {
-    .kind-grid {
-      grid-template-columns: repeat(2, minmax(0, 1fr));
+    .import-card {
+      flex-direction: column;
+      align-items: flex-start;
+    }
+
+    :global(.kind-grid) {
+      grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
     }
   }
 

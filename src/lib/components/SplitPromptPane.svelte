@@ -6,11 +6,18 @@
   import type { Prompt } from '$lib/types';
   import { store } from '$lib/workspace.svelte';
   import FileKindIcon from './FileKindIcon.svelte';
+  import Select from './ui/Select.svelte';
 
   let { prompt }: { prompt: Prompt } = $props();
 
   let previewMode = $state(false);
   const kind = $derived(fileKind(prompt.name));
+  const promptOptions = $derived(
+    store.project.prompts.map((item) => ({
+      value: item.id,
+      label: stripFileExtension(item.name) || item.name,
+    })),
+  );
   const renderedHtml = $derived(
     previewMode && kind === 'md' ? renderMarkdown(prompt.content, store.project.files) : '',
   );
@@ -38,16 +45,14 @@
     <span class="split-icon">
       <FileKindIcon {kind} size={14} />
     </span>
-    <select
+    <Select
       class="split-select"
-      aria-label="Selecionar arquivo para visualizar ao lado"
+      variant="ghost"
+      label="Selecionar arquivo para visualizar ao lado"
       value={prompt.id}
-      onchange={(event) => store.openSplit((event.currentTarget as HTMLSelectElement).value)}
-    >
-      {#each store.project.prompts as item (item.id)}
-        <option value={item.id}>{stripFileExtension(item.name) || item.name}</option>
-      {/each}
-    </select>
+      options={promptOptions}
+      onchange={(next) => store.openSplit(next)}
+    />
 
     <div class="split-actions">
       <button
@@ -132,25 +137,9 @@
     flex: none;
   }
 
-  .split-select {
+  :global(.split-select) {
     flex: 1;
     min-width: 0;
-    height: 24px;
-    padding: 0 6px;
-    border: 1px solid transparent;
-    border-radius: 5px;
-    background: transparent;
-    color: var(--foreground);
-    font-size: 12px;
-    font-weight: 500;
-    cursor: pointer;
-  }
-
-  .split-select:hover,
-  .split-select:focus {
-    outline: none;
-    background: var(--surface);
-    border-color: var(--border);
   }
 
   .split-actions {

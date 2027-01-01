@@ -8,10 +8,20 @@
   import FileKindIcon from './FileKindIcon.svelte';
   import Button from './ui/Button.svelte';
   import Dialog from './ui/Dialog.svelte';
+  import RadioGroup, { type RadioOption } from './ui/RadioGroup.svelte';
 
   const prompt = $derived(store.prompt);
   const kind = $derived(prompt ? fileKind(prompt.name) : 'md');
   const options = $derived(exportOptionsForKind(kind));
+  const radioOptions = $derived<RadioOption<ExportFormatId>[]>(
+    options.map((option) => ({
+      value: option.id,
+      label: option.label,
+      badge: `.${option.extension}`,
+      description: option.description,
+    })),
+  );
+  const optionById = $derived(new Map(options.map((option) => [option.id, option])));
   const title = $derived(prompt ? stripFileExtension(prompt.name) || prompt.name : '');
 
   let selected = $state<ExportFormatId>('original');
@@ -56,35 +66,31 @@
   description={prompt ? `Escolha o formato para exportar “${title}”.` : undefined}
 >
   {#snippet children()}
-    <div class="export-list" role="radiogroup" aria-label="Formato de exportação">
-      {#each options as option (option.id)}
-        <button
-          type="button"
-          class="export-option"
-          role="radio"
-          aria-checked={selected === option.id}
-          data-active={selected === option.id}
-          onclick={() => (selected = option.id)}
-        >
-          <span class="export-icon" data-extra={option.iconKind === 'html' || option.iconKind === 'pdf' ? option.iconKind : undefined}>
-            {#if option.iconKind === 'html'}
+    <RadioGroup
+      class="export-list"
+      label="Formato de exportação"
+      layout="stack"
+      options={radioOptions}
+      bind:value={selected}
+    >
+      {#snippet leading(option)}
+        {@const raw = optionById.get(option.value)}
+        {#if raw}
+          <span
+            class="export-icon"
+            data-extra={raw.iconKind === 'html' || raw.iconKind === 'pdf' ? raw.iconKind : undefined}
+          >
+            {#if raw.iconKind === 'html'}
               <IconFileTypeHtml size={20} stroke={1.75} />
-            {:else if option.iconKind === 'pdf'}
+            {:else if raw.iconKind === 'pdf'}
               <IconFileTypePdf size={20} stroke={1.75} />
             {:else}
-              <FileKindIcon kind={option.iconKind} size={20} />
+              <FileKindIcon kind={raw.iconKind} size={20} />
             {/if}
           </span>
-          <span class="export-info">
-            <span class="export-head">
-              <strong>{option.label}</strong>
-              <span class="export-ext">.{option.extension}</span>
-            </span>
-            <span class="export-desc">{option.description}</span>
-          </span>
-        </button>
-      {/each}
-    </div>
+        {/if}
+      {/snippet}
+    </RadioGroup>
   {/snippet}
   {#snippet footer()}
     <Button variant="ghost" onclick={() => (modals.exportPrompt = false)} disabled={busy}>Cancelar</Button>
@@ -95,35 +101,10 @@
 </Dialog>
 
 <style>
-  .export-list {
-    display: flex;
-    flex-direction: column;
-    gap: 8px;
-  }
-
-  .export-option {
-    display: flex;
-    align-items: center;
-    gap: 12px;
-    width: 100%;
+  :global(.export-list .rg-option) {
+    gap: 11px;
     padding: 10px 12px;
-    border-radius: 8px;
-    border: 1px solid var(--border);
     background: var(--surface-2);
-    text-align: left;
-    transition:
-      border-color 120ms ease,
-      background-color 120ms ease;
-  }
-
-  .export-option:hover {
-    border-color: var(--border-strong);
-    background: var(--muted);
-  }
-
-  .export-option[data-active='true'] {
-    border-color: var(--accent);
-    background: var(--accent-soft);
   }
 
   .export-icon {
@@ -152,36 +133,5 @@
 
   :global([data-theme='dark']) .export-icon[data-extra='pdf'] {
     color: #f87171;
-  }
-
-  .export-info {
-    display: flex;
-    flex-direction: column;
-    gap: 2px;
-    min-width: 0;
-  }
-
-  .export-head {
-    display: flex;
-    align-items: baseline;
-    gap: 6px;
-  }
-
-  .export-head strong {
-    font-size: 13px;
-    font-weight: 500;
-    color: var(--foreground);
-  }
-
-  .export-ext {
-    font-family: var(--font-mono);
-    font-size: 10.5px;
-    color: var(--muted-foreground);
-  }
-
-  .export-desc {
-    font-size: 11.5px;
-    color: var(--muted-foreground);
-    line-height: 1.4;
   }
 </style>

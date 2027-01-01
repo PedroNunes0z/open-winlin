@@ -1,13 +1,12 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { ChevronDown, CircleArrowUp, Minus, Plus, RefreshCw, Search, Settings, Square, Upload, X } from '@lucide/svelte';
+  import { ChevronDown, CircleArrowUp, Minus, Plus, RefreshCw, Search, Settings, Square, X } from '@lucide/svelte';
   import { clickOutside } from '$lib/actions';
   import { appWindow, isTauri } from '$lib/native';
   import { modals } from '$lib/modals.svelte';
   import { updates } from '$lib/updates.svelte';
   import { store } from '$lib/workspace.svelte';
 
-  let { onImport }: { onImport: () => void } = $props();
   let menuOpen = $state(false);
   let maximized = $state(false);
 
@@ -112,23 +111,21 @@
   </div>
 
   <div class="actions">
-    <button type="button" class="icon-action" title="Importar backup (.json)" onclick={onImport}>
-      <Upload size={15} strokeWidth={1.7} />
-    </button>
     {#if updates.available}
       <button
         type="button"
-        class="icon-action icon-action--update"
+        class="update-action"
         title={updates.installing ? 'Baixando atualização…' : `Atualizar para ${updates.version}`}
-        aria-label={updates.installing ? 'Baixando atualização' : `Atualizar para ${updates.version}`}
+        aria-label={updates.installing ? 'Baixando atualização' : `Atualização disponível: ${updates.version}`}
         onclick={installUpdate}
         disabled={updates.installing}
       >
         {#if updates.installing}
-          <span class="update-spin"><RefreshCw size={15} strokeWidth={1.8} /></span>
+          <span class="update-spin"><RefreshCw size={14} strokeWidth={1.8} /></span>
         {:else}
-          <CircleArrowUp size={15} strokeWidth={1.8} />
+          <CircleArrowUp size={14} strokeWidth={1.8} />
         {/if}
+        <span>Atualização</span>
       </button>
     {/if}
     <button
@@ -370,13 +367,32 @@
     opacity: 0.55;
   }
 
-  .icon-action--update,
-  .icon-action--update:hover {
+  .update-action {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    height: 28px;
+    padding: 0 9px;
+    margin-right: 2px;
+    border-radius: 6px;
+    border: 1px solid color-mix(in srgb, var(--accent) 32%, var(--border));
+    background: var(--accent-soft);
     color: var(--accent);
+    font-size: 11.5px;
+    font-weight: 500;
+    white-space: nowrap;
+    transition:
+      background-color 120ms ease,
+      border-color 120ms ease;
   }
 
-  .icon-action--update:hover {
-    background: var(--accent-soft);
+  .update-action:hover:not(:disabled) {
+    border-color: var(--accent);
+    background: color-mix(in srgb, var(--accent-soft) 80%, var(--accent) 12%);
+  }
+
+  .update-action:disabled {
+    opacity: 0.65;
   }
 
   .update-spin {

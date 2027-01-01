@@ -1355,6 +1355,22 @@ class WorkspaceStore {
     this.updateTask(id, { columnId });
   }
 
+  reorderColumn(fromId: string, toId: string, after = false): void {
+    if (fromId === toId) return;
+    const columns = this.project.board.columns;
+    const fromIndex = columns.findIndex((column) => column.id === fromId);
+    const targetIndex = columns.findIndex((column) => column.id === toId);
+    if (fromIndex === -1 || targetIndex === -1) return;
+    const next = [...columns];
+    const [moved] = next.splice(fromIndex, 1);
+    const adjustedTarget = next.findIndex((column) => column.id === toId);
+    if (adjustedTarget === -1) return;
+    next.splice(after ? adjustedTarget + 1 : adjustedTarget, 0, moved);
+    if (next.every((column, index) => column.id === columns[index].id)) return;
+    this.project.board.columns = next;
+    this.save();
+  }
+
   deleteTask(id: string): void {
     this.project.tasks = this.project.tasks.filter((task) => task.id !== id);
     this.save();

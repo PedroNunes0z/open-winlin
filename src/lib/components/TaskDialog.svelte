@@ -4,6 +4,7 @@
   import type { StickyColor } from '$lib/types';
   import Button from './ui/Button.svelte';
   import Dialog from './ui/Dialog.svelte';
+  import Select from './ui/Select.svelte';
 
   const colors: { value: StickyColor; label: string; swatch: string }[] = [
     { value: 'yellow', label: 'Amarelo', swatch: '#f6e7a2' },
@@ -20,6 +21,9 @@
   let columnId = $state('');
 
   const task = $derived(modals.task?.task);
+  const columnOptions = $derived(
+    store.project.board.columns.map((column) => ({ value: column.id, label: column.name })),
+  );
 
   $effect(() => {
     const state = modals.task;
@@ -88,11 +92,7 @@
         </div>
         <div class="column-select">
           <label class="label" for="task-column">Coluna</label>
-          <select id="task-column" class="field" bind:value={columnId}>
-            {#each store.project.board.columns as column (column.id)}
-              <option value={column.id}>{column.name}</option>
-            {/each}
-          </select>
+          <Select id="task-column" label="Coluna" bind:value={columnId} options={columnOptions} />
         </div>
       </div>
     </div>

@@ -23,6 +23,7 @@
   import { formatDateTime } from '$lib/utils';
   import Button from './ui/Button.svelte';
   import Segmented from './ui/Segmented.svelte';
+  import Select from './ui/Select.svelte';
   import Sheet from './ui/Sheet.svelte';
   import Switch from './ui/Switch.svelte';
 
@@ -234,21 +235,33 @@
               <div class="field-grid">
                 <div class="field-group">
                   <label class="line-label" for="ai-when">Quando sugerir</label>
-                  <select id="ai-when" class="field" bind:value={store.data.ai.when} onchange={() => store.save()}>
-                    <option value="pause">Quando eu pausar digitando</option>
-                    <option value="typing">Enquanto eu digito</option>
-                    <option value="manual">Só quando eu pedir (Ctrl+Espaço)</option>
-                  </select>
+                  <Select
+                    id="ai-when"
+                    label="Quando sugerir"
+                    bind:value={store.data.ai.when}
+                    options={[
+                      { value: 'pause', label: 'Quando eu pausar digitando' },
+                      { value: 'typing', label: 'Enquanto eu digito' },
+                      { value: 'manual', label: 'Só quando eu pedir (Ctrl+Espaço)' },
+                    ]}
+                    onchange={() => store.save()}
+                  />
                 </div>
 
                 <div class="field-group">
                   <label class="line-label" for="ai-size">Tamanho da sugestão</label>
-                  <select id="ai-size" class="field" bind:value={store.data.ai.size} onchange={() => store.save()}>
-                    <option value="auto">Automático</option>
-                    <option value="short">Curta — 1 linha</option>
-                    <option value="medium">Média — 2 linhas</option>
-                    <option value="long">Longa — até 6 linhas</option>
-                  </select>
+                  <Select
+                    id="ai-size"
+                    label="Tamanho da sugestão"
+                    bind:value={store.data.ai.size}
+                    options={[
+                      { value: 'auto', label: 'Automático' },
+                      { value: 'short', label: 'Curta — 1 linha' },
+                      { value: 'medium', label: 'Média — 2 linhas' },
+                      { value: 'long', label: 'Longa — até 6 linhas' },
+                    ]}
+                    onchange={() => store.save()}
+                  />
                 </div>
               </div>
             </div>
