@@ -1351,8 +1351,39 @@ class WorkspaceStore {
     this.save();
   }
 
-  moveTask(id: string, columnId: string): void {
-    this.updateTask(id, { columnId });
+  moveTask(id: string, columnId: string, targetId: string | null = null, after = false): void {
+    const tasks = this.project.tasks;
+    const task = tasks.find((item) => item.id === id);
+    if (!task) return;
+    if (targetId === id) return;
+
+    const rest = tasks.filter((item) => item.id !== id);
+    let insertAt: number;
+    if (targetId) {
+      const targetIndex = rest.findIndex((item) => item.id === targetId);
+      if (targetIndex === -1) return;
+      insertAt = after ? targetIndex + 1 : targetIndex;
+    } else {
+      // Sem alvo: anexa ao fim da coluna de destino.
+      insertAt = rest.length;
+      for (let index = rest.length - 1; index >= 0; index -= 1) {
+        if (rest[index].columnId === columnId) {
+          insertAt = index + 1;
+          break;
+        }
+      }
+    }
+
+    const next = [...rest];
+    next.splice(insertAt, 0, { ...task, columnId });
+    if (
+      task.columnId === columnId &&
+      next.every((item, index) => item.id === tasks[index].id)
+    ) {
+      return;
+    }
+    this.project.tasks = next;
+    this.save();
   }
 
   reorderColumn(fromId: string, toId: string, after = false): void {

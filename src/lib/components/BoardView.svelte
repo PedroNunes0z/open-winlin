@@ -6,11 +6,13 @@
   import Button from './ui/Button.svelte';
 
   const COLUMN_MIME = 'application/x-winlin-column';
+  const TASK_MIME = 'application/x-winlin-task';
 
   let dragId = $state<string | null>(null);
   let overColumn = $state<string | null>(null);
   let draggedColumnId = $state<string | null>(null);
   let columnDropTarget = $state<{ id: string; side: 'before' | 'after' } | null>(null);
+  let cardDropTarget = $state<{ id: string; side: 'before' | 'after' } | null>(null);
 
   const project = $derived(store.project);
   const tasksFor = (columnId: string) => project.tasks.filter((task) => task.columnId === columnId);
@@ -22,6 +24,63 @@
     return clientX - rect.left > rect.width / 2 ? 'after' : 'before';
   }
 
+  function cardSide(element: HTMLElement, clientY: number): 'before' | 'after' {
+    const rect = element.getBoundingClientRect();
+    return clientY - rect.top > rect.height / 2 ? 'after' : 'before';
+  }
+
+  function onCardDragStart(task: Task, event: DragEvent) {
+    event.stopPropagation();
+    draggedColumnId = null;
+    columnDropTarget = null;
+    cardDropTarget = null;
+    dragId = task.id;
+    if (event.dataTransfer) {
+      event.dataTransfer.effectAllowed = 'move';
+      event.dataTransfer.setData(TASK_MIME, task.id);
+      event.dataTransfer.setData('text/plain', task.id);
+    }
+  }
+
+  function onCardDragOver(task: Task, event: DragEvent) {
+    if (draggedColumnId !== null) return;
+    const draggingTask = dragId !== null || Boolean(event.dataTransfer?.types.includes(TASK_MIME));
+    if (!draggingTask) return;
+    event.preventDefault();
+    event.stopPropagation();
+    if (event.dataTransfer) event.dataTransfer.dropEffect = 'move';
+    if (dragId === task.id) {
+      cardDropTarget = null;
+      return;
+    }
+    const side = cardSide(event.currentTarget as HTMLElement, event.clientY);
+    if (cardDropTarget?.id !== task.id || cardDropTarget.side !== side) {
+      cardDropTarget = { id: task.id, side };
+    }
+    overColumn = task.columnId;
+  }
+
+  function onCardDragLeave(task: Task, event: DragEvent) {
+    const current = event.currentTarget as HTMLElement;
+    if (current.contains(event.relatedTarget as Node | null)) return;
+    if (cardDropTarget?.id === task.id) cardDropTarget = null;
+  }
+
+  function onCardDrop(task: Task, event: DragEvent) {
+    event.preventDefault();
+    event.stopPropagation();
+    const id = dragId ?? event.dataTransfer?.getData(TASK_MIME) ?? event.dataTransfer?.getData('text/plain');
+    const side =
+      cardDropTarget?.id === task.id
+        ? cardDropTarget.side
+        : cardSide(event.currentTarget as HTMLElement, event.clientY);
+    dragId = null;
+    overColumn = null;
+    cardDropTarget = null;
+    if (!id || id === task.id) return;
+    store.moveTask(id, task.columnId, task.id, side === 'after');
+  }
+
   function onColumnDragStart(columnId: string, event: DragEvent) {
     if ((event.target as HTMLElement | null)?.closest('.column-add')) {
       event.preventDefault();
@@ -29,6 +88,7 @@
     }
     dragId = null;
     overColumn = null;
+    cardDropTarget = null;
     draggedColumnId = columnId;
     if (event.dataTransfer) {
       event.dataTransfer.effectAllowed = 'move';
@@ -93,7 +153,9 @@
       columnDropTarget = null;
       return;
     }
-    const id = dragId ?? event.dataTransfer?.getData('text/plain');
+    const id =
+      dragId ?? event.dataTransfer?.getData(TASK_MIME) ?? event.dataTransfer?.getData('text/plain');
+    cardDropTarget = null;
     if (id) store.moveTask(id, columnId);
     dragId = null;
     overColumn = null;
@@ -160,20 +222,19 @@
             <div
               class="sticky"
               data-color={task.color}
+              data-dragging={dragId === task.id}
+              data-drop={cardDropTarget?.id === task.id ? cardDropTarget.side : undefined}
               draggable="true"
               role="button"
               tabindex="0"
-              ondragstart={(event) => {
-                event.stopPropagation();
-                draggedColumnId = null;
-                columnDropTarget = null;
-                dragId = task.id;
-                event.dataTransfer?.setData('text/plain', task.id);
-                if (event.dataTransfer) event.dataTransfer.effectAllowed = 'move';
-              }}
+              ondragstart={(event) => onCardDragStart(task, event)}
+              ondragover={(event) => onCardDragOver(task, event)}
+              ondragleave={(event) => onCardDragLeave(task, event)}
+              ondrop={(event) => onCardDrop(task, event)}
               ondragend={() => {
                 dragId = null;
                 overColumn = null;
+                cardDropTarget = null;
               }}
               onclick={() => openTask(task)}
               onkeydown={(event) => {
@@ -374,6 +435,30 @@
     height: 14px;
     background: linear-gradient(315deg, var(--surface) 46%, rgb(0 0 0 / 0.08) 50%, rgb(255 255 255 / 0.35) 54%);
     border-radius: 2px 0 0 0;
+  }
+
+  .sticky[data-dragging='true'] {
+    opacity: 0.45;
+  }
+
+  .sticky[data-drop='before']::before,
+  .sticky[data-drop='after']::before {
+    content: '';
+    position: absolute;
+    left: 0;
+    right: 0;
+    height: 2px;
+    background: var(--accent);
+    z-index: 1;
+    pointer-events: none;
+  }
+
+  .sticky[data-drop='before']::before {
+    top: 0;
+  }
+
+  .sticky[data-drop='after']::before {
+    bottom: 0;
   }
 
   .sticky:hover {

@@ -1,15 +1,13 @@
-**Quadro livre com seleção em área, colunas reordenáveis, controles próprios e importação na criação do projeto**
+**Reordenar tarefas do kanban por arraste**
 
 ### Novidades
 
-- **Seleção em área no Quadro** - ferramenta *Selecionar e mover* agora arrasta para desenhar uma área de seleção, que marca tudo o que toca ou cruza (traços, formas, textos, blocos, imagens e setas). Com vários itens selecionados dá para mover o conjunto, copiar/colar, duplicar (mantendo as setas ligadas), trazer para frente ou enviar para trás e excluir, pela barra de seleção, pelo menu de contexto ou pelo teclado.
-- **Colunas do kanban reordenáveis** - arraste uma coluna pelo cabeçalho para trocá-la de posição; um indicador mostra onde ela vai ficar. O arraste de tarefas entre colunas continua igual.
-- **Controles próprios** - novos componentes de lista suspensa, opções em radio e caixa de marcação substituem os controles nativos em diálogos e configurações, com navegação por teclado e menu que não corta dentro de janelas.
-- **Importar projeto na criação** - o botão de importar backup (`.json`) saiu da barra de título e agora está no diálogo **Criar projeto**, para restaurar um projeto existente já na hora de começar.
-- **Botão de atualização com texto** - quando há atualização disponível, o botão no topo mostra o ícone e o texto "Atualização".
+- **Ordem das tarefas no kanban** - agora dá para arrastar um cartão para cima ou para baixo dentro da mesma coluna e também soltá-lo entre outros cartões de outra coluna. Uma linha no topo ou na base do cartão de destino indica onde ele vai ficar; soltar na área vazia da coluna envia a tarefa para o fim.
+- **Abrir no lugar certo** - arrastar um cartão sobre o próprio lugar não altera nada, e a ordem é salva junto com o workspace.
 
-### Melhorias
+### Também nesta versão
 
-- **Placeholder do Quadro** - a dica de quadro vazio some assim que se começa a desenhar, sem esperar soltar o mouse, e volta se o gesto for cancelado ou não gerar forma.
-- **Ações em lote no Quadro** - a seleção múltipla ganhou contorno próprio, contagem de itens e ações comuns com atalhos (`Ctrl+C`, `Ctrl+D`, `Del`, `Esc` e setas para mover).
-- **Compatibilidade** - quadros, projetos e backups antigos continuam carregando normalmente.
+- **Quadro livre** - seleção em área com ações em lote (mover, copiar, duplicar, ordenar e excluir), placeholder que some ao começar a desenhar e colunas do kanban reordenáveis pelo cabeçalho.
+- **Controles próprios** - lista suspensa, opções em radio e caixa de marcação substituindo os controles nativos em diálogos e configurações.
+- **Importar projeto na criação** - o botão de importar backup (`.json`) fica no diálogo **Criar projeto**.
+- **Botão de atualização com texto** - ícone e texto "Atualização" no topo quando houver atualização disponível.
