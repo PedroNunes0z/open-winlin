@@ -25,6 +25,7 @@ import type {
   Workspace,
   WorkspaceView,
 } from './types';
+import { formatNoteForDisk } from './notes';
 import { promptFolderDescendants, promptFolderTrail, promptOutline, type PromptOutlineRow } from './prompt-tree';
 import { isTextFileName, joinPath, mimeFromName, nowIso, sha256Hex, uid } from './utils';
 import * as native from './native';
@@ -75,6 +76,7 @@ class WorkspaceStore {
 
   view = $state<WorkspaceView>('editor');
   activeAttachmentId = $state<string | null>(null);
+  selectedFolderId = $state<string | null>(null);
   settingsOpen = $state(false);
   paletteOpen = $state(false);
   sidebarOpen = $state(true);
@@ -211,6 +213,7 @@ class WorkspaceStore {
       if (prompt.folderId && doomed.has(prompt.folderId)) prompt.folderId = destination;
     }
     this.project.promptFolders = folders.filter((folder) => !doomed.has(folder.id));
+    if (this.selectedFolderId && doomed.has(this.selectedFolderId)) this.selectedFolderId = null;
     this.save();
     this.notify(`Pasta "${target.name}" removida; os arquivos foram para ${this.#folderLabel(destination)}.`);
   }
@@ -419,6 +422,7 @@ class WorkspaceStore {
     this.splitPromptId = null;
     this.view = 'editor';
     this.activeAttachmentId = null;
+    this.selectedFolderId = null;
     this.save();
     if (project.folders.length) void this.refreshFolder();
   }
@@ -612,7 +616,7 @@ class WorkspaceStore {
             })),
             notes: project.notes.map((note) => ({
               id: note.id,
-              text: note.text,
+              text: formatNoteForDisk(note),
               updatedAt: note.updatedAt,
             })),
             meta: {
@@ -814,6 +818,7 @@ class WorkspaceStore {
     this.data.activePromptId = id;
     this.view = 'editor';
     this.activeAttachmentId = null;
+    this.selectedFolderId = null;
     this.save();
   }
 
@@ -1412,6 +1417,7 @@ class WorkspaceStore {
   addNote(): void {
     const note: Note = {
       id: uid('note'),
+      title: '',
       text: '',
       paper: 'cream',
       remindAt: '',

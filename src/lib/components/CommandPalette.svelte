@@ -29,7 +29,7 @@
         hint: 'Ctrl N',
         group: 'Ações',
         action: () => {
-          modals.openCreatePrompt();
+          modals.openCreatePrompt(store.selectedFolderId);
           store.paletteOpen = false;
         },
       },

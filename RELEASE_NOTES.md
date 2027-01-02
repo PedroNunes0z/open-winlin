@@ -1,13 +1,15 @@
-**Reordenar tarefas do kanban por arraste**
+**Notas com editor visual, folha pautada e título; pastas selecionáveis para criar dentro delas**
 
 ### Novidades
 
-- **Ordem das tarefas no kanban** - agora dá para arrastar um cartão para cima ou para baixo dentro da mesma coluna e também soltá-lo entre outros cartões de outra coluna. Uma linha no topo ou na base do cartão de destino indica onde ele vai ficar; soltar na área vazia da coluna envia a tarefa para o fim.
-- **Abrir no lugar certo** - arrastar um cartão sobre o próprio lugar não altera nada, e a ordem é salva junto com o workspace.
+- **Editor visual de notas** - esqueça o código Markdown: agora a nota é escrita com formatação visual e botões na barra: negrito (`Ctrl+B`), itálico (`Ctrl+I`), sublinhado (`Ctrl+U`), tachado, título de seção, lista com marcadores, lista numerada, lista de tarefas, citação e limpar formatação.
+- **Título em cada nota** - a nota ganhou um campo de título próprio, e a lista lateral mostra apenas o título sobre o papel colorido, sem prévia do conteúdo.
+- **Folha pautada nas notas** - o editor de notas agora exibe as linhas da folha de papel, seguindo a cor escolhida.
+- **Notas antigas preservadas** - notas em Markdown ou texto puro são convertidas automaticamente para o editor visual, com o título extraído da primeira linha; os arquivos salvos em disco continuam legíveis em Markdown.
+- **Nova pasta e novo arquivo dentro da pasta selecionada** - ao clicar em uma pasta na barra lateral, os botões **Nova pasta**, **Novo arquivo** e o atalho `Ctrl+N` passam a criar dentro dela; clicar fora da árvore ou abrir um arquivo limpa a seleção.
 
-### Também nesta versão
+### Melhorias
 
-- **Quadro livre** - seleção em área com ações em lote (mover, copiar, duplicar, ordenar e excluir), placeholder que some ao começar a desenhar e colunas do kanban reordenáveis pelo cabeçalho.
-- **Controles próprios** - lista suspensa, opções em radio e caixa de marcação substituindo os controles nativos em diálogos e configurações.
-- **Importar projeto na criação** - o botão de importar backup (`.json`) fica no diálogo **Criar projeto**.
-- **Botão de atualização com texto** - ícone e texto "Atualização" no topo quando houver atualização disponível.
+- **Atalhos do editor** - os atalhos de formatação do editor de Markdown não interferem mais na escrita das notas.
+- **Barra de título** - o botão "Atualização" ganhou uma margem de respiro à esquerda.
+- **Compatibilidade** - workspaces, projetos e backups antigos continuam carregando normalmente.

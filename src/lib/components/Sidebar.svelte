@@ -135,6 +135,11 @@
   });
 
   const isEmptyTree = $derived(project.prompts.length === 0 && project.promptFolders.length === 0);
+  const selectedFolder = $derived.by(() => {
+    if (fileFilter.trim() || sortMode === 'recent' || !store.selectedFolderId) return null;
+    return project.promptFolders.find((folder) => folder.id === store.selectedFolderId) ?? null;
+  });
+  const targetFolderId = $derived(selectedFolder?.id ?? null);
 
   function setCollapsed(id: string, collapsed: boolean) {
     collapsedFolders = { ...collapsedFolders, [id]: collapsed };
@@ -197,6 +202,7 @@
     const id = store.createPromptFolder(parentId, store.nextFolderName(parentId));
     if (!id) return;
     if (parentId) setCollapsed(parentId, false);
+    store.selectedFolderId = id;
     const created = project.promptFolders.find((folder) => folder.id === id);
     await beginEdit({ type: 'folder', id }, created?.name ?? '');
   }
@@ -296,6 +302,7 @@
   function openMenu(event: MouseEvent, target: MenuTarget) {
     event.preventDefault();
     event.stopPropagation();
+    if (target.type === 'folder') store.selectedFolderId = target.id;
     menu = { target, mode: 'main', x: event.clientX, y: event.clientY };
   }
 
@@ -587,11 +594,17 @@
   </nav>
 
   <div class="scroll" onscroll={() => (menu = null)}>
+    <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
     <section
       class="group group--tree"
       role="group"
       aria-label="Arquivos"
       data-root-drop={rootDropActive}
+      onclick={(event) => {
+        if (!(event.target as HTMLElement | null)?.closest('.tree-row, .group-head, .tree-filter')) {
+          store.selectedFolderId = null;
+        }
+      }}
       ondragover={onRootDragOver}
       ondragleave={() => (rootDropActive = false)}
       ondrop={onRootDrop}
@@ -629,18 +642,18 @@
         <button
           type="button"
           class="icon-btn"
-          title="Nova pasta"
+          title={selectedFolder ? `Nova pasta em ${selectedFolder.name}` : 'Nova pasta'}
           aria-label="Nova pasta"
-          onclick={() => void createFolder(null)}
+          onclick={() => void createFolder(targetFolderId)}
         >
           <FolderPlus size={13} strokeWidth={1.8} />
         </button>
         <button
           type="button"
           class="icon-btn"
-          title="Novo arquivo (Ctrl+N)"
+          title={selectedFolder ? `Novo arquivo em ${selectedFolder.name} (Ctrl+N)` : 'Novo arquivo (Ctrl+N)'}
           aria-label="Novo arquivo"
-          onclick={() => newFile(null)}
+          onclick={() => newFile(targetFolderId)}
         >
           <Plus size={13} strokeWidth={2} />
         </button>
@@ -728,7 +741,10 @@
             <button
               type="button"
               class="tree-main"
-              onclick={() => store.openPrompt(prompt.id)}
+              onclick={() => {
+                store.selectedFolderId = null;
+                store.openPrompt(prompt.id);
+              }}
               oncontextmenu={(event) => openMenu(event, target)}
               onkeydown={(event) => onRowKey(event, target)}
               title={promptPath
@@ -751,12 +767,14 @@
             {#if row.type === 'folder'}
               {@const folderId = row.folder.id}
               {@const collapsed = collapsedFolders[folderId]}
+              {@const isSelected = selectedFolder?.id === folderId}
               {@const target = { type: 'folder' as const, id: folderId }}
               <li
                 class="tree-row"
                 role="treeitem"
                 aria-expanded={!collapsed}
-                aria-selected={false}
+                aria-selected={isSelected}
+                data-selected={isSelected}
                 data-drop={dropFolderId === folderId}
                 data-dragging={draggedItem?.type === 'folder' && draggedItem.id === folderId}
                 style:--depth={row.depth}
@@ -778,7 +796,10 @@
                   <button
                     type="button"
                     class="tree-main"
-                    onclick={() => toggleFolder(folderId)}
+                    onclick={() => {
+                      store.selectedFolderId = folderId;
+                      toggleFolder(folderId);
+                    }}
                     oncontextmenu={(event) => openMenu(event, target)}
                     onkeydown={(event) => onRowKey(event, target)}
                     title={store.promptFolderPath(folderId)}
@@ -1292,6 +1313,18 @@
 
   .tree-row[data-active='true'] {
     background: var(--accent-soft);
+  }
+
+  .tree-row[data-selected='true'] {
+    background: color-mix(in srgb, var(--accent-soft) 68%, transparent);
+    outline: 1px solid color-mix(in srgb, var(--accent) 32%, transparent);
+    outline-offset: -1px;
+  }
+
+  .tree-row[data-selected='true'] .row-name,
+  .tree-row[data-selected='true'] .row-icon,
+  .tree-row[data-selected='true'] .twisty {
+    color: var(--accent);
   }
 
   .tree-row[data-dragging='true'] {

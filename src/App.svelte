@@ -86,7 +86,7 @@
       }
       if (mod && key === 'n') {
         event.preventDefault();
-        modals.openCreatePrompt();
+        modals.openCreatePrompt(store.selectedFolderId);
         return;
       }
       if (mod && event.shiftKey && key === 'c') {
@@ -114,7 +114,8 @@
         store.cycleTab(event.shiftKey ? -1 : 1);
         return;
       }
-      const formatable = store.prompt ? fileKind(store.prompt.name) === 'md' : false;
+      const formatable =
+        store.view === 'editor' && (store.prompt ? fileKind(store.prompt.name) === 'md' : false);
       if (mod && key === 'b' && formatable) {
         event.preventDefault();
         editor.format('bold');

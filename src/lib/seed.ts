@@ -81,7 +81,8 @@ function seedProject(): Project {
   };
   const note: Note = {
     id: uid('note'),
-    text: 'Ideias para a próxima semana\n\n- Organizar os arquivos por cliente\n- Testar o modelo com textos longos\n- Exportar o workspace como backup',
+    title: 'Ideias para a próxima semana',
+    text: '<ul><li>Organizar os arquivos por cliente</li><li>Testar o modelo com textos longos</li><li>Exportar o workspace como backup</li></ul>',
     paper: 'cream',
     remindAt: '',
     createdAt: nowIso(),

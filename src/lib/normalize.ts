@@ -1,3 +1,4 @@
+import { legacyNoteTitle } from './notes';
 import { BOARD_COLUMNS, createSeedWorkspace } from './seed';
 import { normalizeSketch } from './sketch';
 import type { Workspace } from './types';
@@ -181,14 +182,18 @@ export function normalizeWorkspace(raw: unknown): Workspace {
           }))
         : BOARD_COLUMNS();
 
-    const notes = (Array.isArray(project.notes) ? project.notes : []).map((note: any) => ({
-      id: asString(note.id) || uid('note'),
-      text: asString(note.text),
-      paper: ['cream', 'rose', 'mint', 'sky', 'lilac', 'sand'].includes(note.paper) ? note.paper : 'cream',
-      remindAt: asString(note.remindAt),
-      createdAt: asString(note.createdAt, nowIso()),
-      updatedAt: asString(note.updatedAt, nowIso()),
-    }));
+    const notes = (Array.isArray(project.notes) ? project.notes : []).map((note: any) => {
+      const text = asString(note.text);
+      return {
+        id: asString(note.id) || uid('note'),
+        title: typeof note.title === 'string' ? note.title : legacyNoteTitle(text),
+        text,
+        paper: ['cream', 'rose', 'mint', 'sky', 'lilac', 'sand'].includes(note.paper) ? note.paper : 'cream',
+        remindAt: asString(note.remindAt),
+        createdAt: asString(note.createdAt, nowIso()),
+        updatedAt: asString(note.updatedAt, nowIso()),
+      };
+    });
 
     const tasks = (Array.isArray(project.tasks) ? project.tasks : []).map((task: any) => ({
       id: asString(task.id) || uid('task'),

@@ -2519,7 +2519,7 @@ dependencies = [
 
 [[package]]
 name = "open-winlin"
-version = "2.15.1"
+version = "2.16.0"
 dependencies = [
  "base64 0.22.1",
  "reqwest 0.12.28",

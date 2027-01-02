@@ -373,7 +373,7 @@
     gap: 5px;
     height: 28px;
     padding: 0 9px;
-    margin-right: 2px;
+    margin: 0 2px 0 10px;
     border-radius: 6px;
     border: 1px solid color-mix(in srgb, var(--accent) 32%, var(--border));
     background: var(--accent-soft);

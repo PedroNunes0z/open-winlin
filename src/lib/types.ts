@@ -96,6 +96,7 @@ export type PaperColor = 'cream' | 'rose' | 'mint' | 'sky' | 'lilac' | 'sand';
 
 export interface Note {
   id: string;
+  title: string;
   text: string;
   paper: PaperColor;
   remindAt: string;
