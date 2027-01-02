@@ -16,6 +16,7 @@
     Diamond,
     Download,
     Eraser,
+    FileCode,
     Grid3x3,
     Hand,
     Highlighter,
@@ -41,6 +42,7 @@
   } from '@lucide/svelte';
   import {
     BRUSH_STYLE,
+    MAX_SKETCH_HISTORY,
     SKETCH_FONT,
     SKETCH_LINE_HEIGHT,
     clampZoom,
@@ -48,7 +50,7 @@
     createDiagramItem,
     createImageItem,
     createShapeItem,
-    createStrokeItem,
+    createStrokeItems,
     createTextItem,
     duplicateSketchItems,
     gridStepForZoom,
@@ -61,10 +63,13 @@
     resizeSketchItem,
     resizeSketchItemKeepingFont,
     sketchBounds,
+    sketchItemIntersectsViewport,
     snapMove,
     snapPointToGrid,
     type SketchHandle,
   } from '$lib/sketch';
+  import { buildSketchSvg } from '$lib/sketch-svg';
+  import { isTauri, saveTextAs } from '$lib/native';
   import type {
     SketchBrush,
     SketchItem,
@@ -181,7 +186,6 @@
 
   let undoStack = $state<SketchItem[][]>([]);
   let redoStack = $state<SketchItem[][]>([]);
-  let clipboardItems: SketchItem[] = [];
 
   const selectedSet = $derived(new Set(selectedIds));
   const selectedItems = $derived(items.filter((item) => selectedSet.has(item.id)));
@@ -411,7 +415,15 @@
     context.save();
     context.translate(view.x, view.y);
     context.scale(view.zoom, view.zoom);
-    for (const item of items) drawItem(context, item);
+    const viewport = {
+      x: -view.x / view.zoom,
+      y: -view.y / view.zoom,
+      w: w / view.zoom,
+      h: h / view.zoom,
+    };
+    for (const item of items) {
+      if (sketchItemIntersectsViewport(item, viewport, items)) drawItem(context, item);
+    }
     if (draft) drawDraft(context, draft);
     if (linking) drawLinkPreview(context, linking);
     context.restore();
@@ -1066,14 +1078,14 @@
   }
 
   function pushUndo(): void {
-    undoStack = [...undoStack.slice(-49), snapshot()];
+    undoStack = [...undoStack.slice(-(MAX_SKETCH_HISTORY - 1)), snapshot()];
     redoStack = [];
   }
 
   function undo(): void {
     const previous = undoStack[undoStack.length - 1];
     if (!previous) return;
-    redoStack = [...redoStack, snapshot()];
+    redoStack = [...redoStack.slice(-(MAX_SKETCH_HISTORY - 1)), snapshot()];
     undoStack = undoStack.slice(0, -1);
     store.updateSketch((sketch) => {
       sketch.items = cloneSketchItems(previous);
@@ -1085,7 +1097,7 @@
   function redo(): void {
     const next = redoStack[redoStack.length - 1];
     if (!next) return;
-    undoStack = [...undoStack, snapshot()];
+    undoStack = [...undoStack.slice(-(MAX_SKETCH_HISTORY - 1)), snapshot()];
     redoStack = redoStack.slice(0, -1);
     store.updateSketch((sketch) => {
       sketch.items = cloneSketchItems(next);
@@ -1333,11 +1345,11 @@
 
   function copySelected(): void {
     if (selectedItems.length === 0) return;
-    clipboardItems = cloneSketchItems(selectedItems);
+    store.sketchClipboard = cloneSketchItems(selectedItems);
     store.notify(
-      clipboardItems.length === 1
+      store.sketchClipboard.length === 1
         ? 'Objeto copiado.'
-        : `${clipboardItems.length} objetos copiados.`,
+        : `${store.sketchClipboard.length} objetos copiados.`,
     );
   }
 
@@ -1348,8 +1360,8 @@
   }
 
   function pasteItem(): void {
-    if (clipboardItems.length === 0) return;
-    const copies = duplicateSketchItems(clipboardItems, 22);
+    if (store.sketchClipboard.length === 0) return;
+    const copies = duplicateSketchItems(store.sketchClipboard, 22);
     pushUndo();
     store.updateSketch((sketch) => {
       sketch.items = [...sketch.items, ...copies];
@@ -1376,6 +1388,27 @@
     }
     store.save();
     scheduleDraw();
+  }
+
+  async function exportSvg(): Promise<void> {
+    const svg = buildSketchSvg(project.sketch.items, { background: colors.surface, padding: 32 });
+    if (!svg) {
+      store.notify('Não há nada para exportar no quadro.', 'error');
+      return;
+    }
+    if (isTauri) {
+      const saved = await saveTextAs(svg, 'quadro.svg');
+      if (saved) store.notify('Quadro exportado como SVG.');
+      return;
+    }
+    const blob = new Blob([svg], { type: 'image/svg+xml;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = 'quadro.svg';
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 2000);
+    store.notify('Quadro exportado como SVG.');
   }
 
   async function exportPng(): Promise<void> {
@@ -2073,13 +2106,20 @@
       draft = null;
       activePointer = null;
       if (finished.kind === 'stroke') {
-        const item = createStrokeItem(finished.points, finished.brush, {
+        const created = createStrokeItems(finished.points, finished.brush, {
           color: finished.color,
           width: finished.width,
           fill: false,
           opacity: finished.opacity,
         });
-        if (item) commitNewItem(item);
+        if (created.length > 0) {
+          pushUndo();
+          store.updateSketch((sketch) => {
+            sketch.items = [...sketch.items, ...created];
+          });
+          selectedIds = created.map((entry) => entry.id);
+          scheduleDraw();
+        }
       } else {
         const item = createShapeItem(
           finished.type,
@@ -2195,9 +2235,9 @@
       ];
     }
     const pasteLabel =
-      clipboardItems.length > 1
+      store.sketchClipboard.length > 1
         ? 'Colar objetos'
-        : clipboardItems.length === 1
+        : store.sketchClipboard.length === 1
           ? 'Colar objeto'
           : 'Colar imagem';
     return [
@@ -2206,6 +2246,7 @@
       { id: 'grid', label: view.grid ? 'Ocultar grade' : 'Mostrar grade', icon: Grid3x3, separated: true },
       { id: 'snap', label: view.snap ? 'Desligar ímã' : 'Ligar ímã', icon: Magnet },
       { id: 'export', label: 'Exportar PNG', icon: Download },
+      { id: 'export-svg', label: 'Exportar SVG', icon: FileCode },
       { id: 'fit', label: 'Ajustar à tela', icon: Maximize, separated: true },
       {
         id: 'clear',
@@ -2232,12 +2273,13 @@
     else if (id === 'delete' && itemIds.length > 0) deleteItems(itemIds);
     else if (id === 'image') openImagePicker();
     else if (id === 'paste') {
-      if (clipboardItems.length > 0) pasteItem();
+      if (store.sketchClipboard.length > 0) pasteItem();
       else void pasteFromClipboard();
     }
     else if (id === 'grid') toggleGrid();
     else if (id === 'snap') toggleSnap();
     else if (id === 'export') void exportPng();
+    else if (id === 'export-svg') void exportSvg();
     else if (id === 'fit') fitView();
     else if (id === 'clear') clearBoard();
   }
@@ -2325,7 +2367,7 @@
         return;
       }
       if (mod && key === 'v') {
-        if (clipboardItems.length > 0) {
+        if (store.sketchClipboard.length > 0) {
           event.preventDefault();
           pasteItem();
         }
@@ -2432,6 +2474,15 @@
       </p>
     </div>
     <div class="head-actions">
+      <Button
+        variant="ghost"
+        size="sm"
+        onclick={() => void exportSvg()}
+        disabled={project.sketch.items.length === 0}
+        title="Exportar o quadro como vetor SVG"
+      >
+        <FileCode size={13} strokeWidth={1.8} /> Exportar SVG
+      </Button>
       <Button
         variant="ghost"
         size="sm"

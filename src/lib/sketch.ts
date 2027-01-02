@@ -41,6 +41,8 @@ const ALIGNS: SketchTextAlign[] = ['left', 'center', 'right'];
 
 export const MIN_ZOOM = 0.1;
 export const MAX_ZOOM = 4;
+export const MAX_SKETCH_HISTORY = 50;
+export const MAX_STROKE_POINTS = 180;
 
 export const BRUSH_STYLE: Record<SketchBrush, { widthMul: number; opacity: number }> = {
   pencil: { widthMul: 0.8, opacity: 0.9 },
@@ -224,6 +226,63 @@ export function createStrokeItem(
   style: SketchStyle,
 ): SketchItem | null {
   return normalizeStroke('stroke', rawPoints, brush, style);
+}
+
+/** Divide traços muito longos em segmentos menores com ponto de junção em comum. */
+export function splitStrokePoints(
+  rawPoints: SketchPoint[],
+  maxPoints = MAX_STROKE_POINTS,
+): SketchPoint[][] {
+  if (rawPoints.length <= maxPoints || maxPoints < 2) return rawPoints.length ? [rawPoints] : [];
+  const chunks: SketchPoint[][] = [];
+  const step = maxPoints - 1;
+  for (let start = 0; start < rawPoints.length; start += step) {
+    const slice = rawPoints.slice(start, start + maxPoints);
+    if (slice.length > 0) chunks.push(slice);
+    if (start + maxPoints >= rawPoints.length) break;
+  }
+  return chunks;
+}
+
+export function createStrokeItems(
+  rawPoints: SketchPoint[],
+  brush: SketchBrush,
+  style: SketchStyle,
+  maxPoints = MAX_STROKE_POINTS,
+): SketchItem[] {
+  const items: SketchItem[] = [];
+  for (const chunk of splitStrokePoints(rawPoints, maxPoints)) {
+    const item = createStrokeItem(chunk, brush, style);
+    if (item) items.push(item);
+  }
+  return items;
+}
+
+export function sketchItemIntersectsViewport(
+  item: SketchItem,
+  viewport: SketchRect,
+  allItems: SketchItem[] = [],
+): boolean {
+  let bounds: SketchRect;
+  if (item.type === 'arrow' && (item.fromId || item.toId)) {
+    const endpoints = resolveArrowEndpoints(item, allItems);
+    if (!endpoints) return false;
+    const [from, to] = endpoints;
+    bounds = rectFromPoints(from, to);
+  } else {
+    bounds = { x: item.x, y: item.y, w: item.w, h: item.h };
+  }
+  const brush = item.type === 'stroke' ? BRUSH_STYLE[item.brush ?? 'pen'] : null;
+  const pad = Math.max(
+    12,
+    (brush ? item.width * brush.widthMul : item.width) + (item.type === 'arrow' ? Math.max(10, item.width * 4) : 0),
+  );
+  return (
+    bounds.x - pad <= viewport.x + viewport.w &&
+    bounds.x + bounds.w + pad >= viewport.x &&
+    bounds.y - pad <= viewport.y + viewport.h &&
+    bounds.y + bounds.h + pad >= viewport.y
+  );
 }
 
 export function createShapeItem(

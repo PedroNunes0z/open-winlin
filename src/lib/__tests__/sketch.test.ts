@@ -4,6 +4,7 @@ import {
   createDiagramItem,
   createShapeItem,
   createStrokeItem,
+  createStrokeItems,
   createTextItem,
   duplicateSketchItems,
   gridStepForZoom,
@@ -16,9 +17,12 @@ import {
   resizeSketchItem,
   resizeSketchItemKeepingFont,
   sketchBounds,
+  sketchItemIntersectsViewport,
   snapMove,
   snapPointToGrid,
+  splitStrokePoints,
 } from '../sketch';
+import { buildSketchSvg } from '../sketch-svg';
 import type { SketchItem } from '../types';
 
 const style = { color: '#191d19', width: 4, fill: false };
@@ -436,5 +440,32 @@ describe('sketch', () => {
     );
     expect(snapped.dx).toBe(5);
     expect(snapped.guideX).toBeUndefined();
+  });
+
+  it('divide traços longos preservando o ponto de junção', () => {
+    const pts = Array.from({ length: 10 }, (_, i) => ({ x: i * 5, y: 0 }));
+    const chunks = splitStrokePoints(pts, 4);
+    expect(chunks).toHaveLength(3);
+    expect(chunks[0][chunks[0].length - 1]).toEqual(chunks[1][0]);
+    expect(chunks[1][chunks[1].length - 1]).toEqual(chunks[2][0]);
+
+    const items = createStrokeItems(pts, 'pen', style, 4);
+    expect(items).toHaveLength(3);
+  });
+
+  it('filtra itens fora da área visível e exporta SVG válido', () => {
+    const inside = createShapeItem('rect', { x: 10, y: 10 }, { x: 60, y: 50 }, style) as SketchItem;
+    const far = createShapeItem('ellipse', { x: 2000, y: 2000 }, { x: 2100, y: 2100 }, style) as SketchItem;
+    const node = createDiagramItem({ x: 150, y: 80 }, 100, 50, style, 'A & B');
+
+    expect(sketchItemIntersectsViewport(inside, { x: 0, y: 0, w: 400, h: 300 })).toBe(true);
+    expect(sketchItemIntersectsViewport(far, { x: 0, y: 0, w: 400, h: 300 })).toBe(false);
+
+    const svg = buildSketchSvg([inside, node], { background: '#fbfbf6', padding: 16 });
+    expect(svg).not.toBeNull();
+    expect(svg).toContain('<svg xmlns="http://www.w3.org/2000/svg"');
+    expect(svg).toContain('<rect ');
+    expect(svg).toContain('A &amp; B');
+    expect(buildSketchSvg([])).toBeNull();
   });
 });

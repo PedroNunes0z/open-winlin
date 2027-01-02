@@ -13,6 +13,7 @@ import { cloneSketchBoard, emptySketchBoard } from './sketch';
 import type {
   ApiItem,
   Attachment,
+  BoardColumn,
   IdeItem,
   Note,
   Project,
@@ -20,11 +21,23 @@ import type {
   PromptFolder,
   SiteItem,
   SketchBoard,
+  SketchItem,
   StickyColor,
   Task,
   Workspace,
   WorkspaceView,
 } from './types';
+import {
+  addBoardColumn,
+  deleteBoardColumn,
+  moveTaskInList,
+  renameBoardColumn,
+  reorderBoardColumns,
+  shiftBoardColumn,
+  shiftTaskInBoard,
+  type ColumnDirection,
+  type TaskDirection,
+} from './board';
 import { formatNoteForDisk } from './notes';
 import { promptFolderDescendants, promptFolderTrail, promptOutline, type PromptOutlineRow } from './prompt-tree';
 import { isTextFileName, joinPath, mimeFromName, nowIso, sha256Hex, uid } from './utils';
@@ -77,6 +90,7 @@ class WorkspaceStore {
   view = $state<WorkspaceView>('editor');
   activeAttachmentId = $state<string | null>(null);
   selectedFolderId = $state<string | null>(null);
+  sketchClipboard = $state<SketchItem[]>([]);
   settingsOpen = $state(false);
   paletteOpen = $state(false);
   sidebarOpen = $state(true);
@@ -1357,54 +1371,63 @@ class WorkspaceStore {
   }
 
   moveTask(id: string, columnId: string, targetId: string | null = null, after = false): void {
-    const tasks = this.project.tasks;
-    const task = tasks.find((item) => item.id === id);
-    if (!task) return;
-    if (targetId === id) return;
-
-    const rest = tasks.filter((item) => item.id !== id);
-    let insertAt: number;
-    if (targetId) {
-      const targetIndex = rest.findIndex((item) => item.id === targetId);
-      if (targetIndex === -1) return;
-      insertAt = after ? targetIndex + 1 : targetIndex;
-    } else {
-      // Sem alvo: anexa ao fim da coluna de destino.
-      insertAt = rest.length;
-      for (let index = rest.length - 1; index >= 0; index -= 1) {
-        if (rest[index].columnId === columnId) {
-          insertAt = index + 1;
-          break;
-        }
-      }
-    }
-
-    const next = [...rest];
-    next.splice(insertAt, 0, { ...task, columnId });
-    if (
-      task.columnId === columnId &&
-      next.every((item, index) => item.id === tasks[index].id)
-    ) {
-      return;
-    }
+    const next = moveTaskInList(this.project.tasks, id, columnId, targetId, after);
+    if (!next) return;
     this.project.tasks = next;
     this.save();
   }
 
-  reorderColumn(fromId: string, toId: string, after = false): void {
-    if (fromId === toId) return;
-    const columns = this.project.board.columns;
-    const fromIndex = columns.findIndex((column) => column.id === fromId);
-    const targetIndex = columns.findIndex((column) => column.id === toId);
-    if (fromIndex === -1 || targetIndex === -1) return;
-    const next = [...columns];
-    const [moved] = next.splice(fromIndex, 1);
-    const adjustedTarget = next.findIndex((column) => column.id === toId);
-    if (adjustedTarget === -1) return;
-    next.splice(after ? adjustedTarget + 1 : adjustedTarget, 0, moved);
-    if (next.every((column, index) => column.id === columns[index].id)) return;
+  shiftTask(id: string, direction: TaskDirection): boolean {
+    const next = shiftTaskInBoard(this.project.tasks, this.project.board.columns, id, direction);
+    if (!next) return false;
+    this.project.tasks = next;
+    this.save();
+    return true;
+  }
+
+  addColumn(name = ''): BoardColumn {
+    const { columns, created } = addBoardColumn(this.project.board.columns, name);
+    this.project.board.columns = columns;
+    this.save();
+    return created;
+  }
+
+  renameColumn(id: string, name: string): boolean {
+    const next = renameBoardColumn(this.project.board.columns, id, name);
+    if (!next) return false;
     this.project.board.columns = next;
     this.save();
+    return true;
+  }
+
+  deleteColumn(id: string): boolean {
+    const result = deleteBoardColumn(this.project.board.columns, this.project.tasks, id);
+    if (!result) return false;
+    this.project.board.columns = result.columns;
+    this.project.tasks = result.tasks;
+    this.save();
+    if (result.movedCount > 0) {
+      const target = result.columns.find((col) => col.id === result.fallbackColumnId);
+      this.notify(
+        `${result.movedCount} ${result.movedCount === 1 ? 'tarefa movida' : 'tarefas movidas'} para "${target?.name ?? 'a primeira coluna'}".`,
+      );
+    }
+    return true;
+  }
+
+  reorderColumn(fromId: string, toId: string, after = false): void {
+    const next = reorderBoardColumns(this.project.board.columns, fromId, toId, after);
+    if (!next) return;
+    this.project.board.columns = next;
+    this.save();
+  }
+
+  shiftColumn(id: string, direction: ColumnDirection): boolean {
+    const next = shiftBoardColumn(this.project.board.columns, id, direction);
+    if (!next) return false;
+    this.project.board.columns = next;
+    this.save();
+    return true;
   }
 
   deleteTask(id: string): void {

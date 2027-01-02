@@ -1,15 +1,15 @@
-**Notas com editor visual, folha pautada e título; pastas selecionáveis para criar dentro delas**
+**Colunas configuráveis e acessibilidade no kanban; busca, desfazer/refazer e exportação nas notas; SVG e desempenho no quadro livre**
 
 ### Novidades
 
-- **Editor visual de notas** - esqueça o código Markdown: agora a nota é escrita com formatação visual e botões na barra: negrito (`Ctrl+B`), itálico (`Ctrl+I`), sublinhado (`Ctrl+U`), tachado, título de seção, lista com marcadores, lista numerada, lista de tarefas, citação e limpar formatação.
-- **Título em cada nota** - a nota ganhou um campo de título próprio, e a lista lateral mostra apenas o título sobre o papel colorido, sem prévia do conteúdo.
-- **Folha pautada nas notas** - o editor de notas agora exibe as linhas da folha de papel, seguindo a cor escolhida.
-- **Notas antigas preservadas** - notas em Markdown ou texto puro são convertidas automaticamente para o editor visual, com o título extraído da primeira linha; os arquivos salvos em disco continuam legíveis em Markdown.
-- **Nova pasta e novo arquivo dentro da pasta selecionada** - ao clicar em uma pasta na barra lateral, os botões **Nova pasta**, **Novo arquivo** e o atalho `Ctrl+N` passam a criar dentro dela; clicar fora da árvore ou abrir um arquivo limpa a seleção.
+- **Colunas do kanban configuráveis** — crie novas colunas (`+ Coluna` ou o bloco **Nova coluna** ao fim do quadro), renomeie por duplo clique, `F2` ou menu e exclua colunas mantendo ao menos uma (as tarefas são movidas automaticamente para a primeira coluna restante).
+- **Reordenação por teclado e menu no kanban** — mova tarefas focadas com `Alt+↑/↓` (na coluna) e `Alt+←/→` (entre colunas), mova colunas com `Alt+←/→` e use o menu de contexto (`Shift+F10` ou clique direito) com anúncios em `aria-live`.
+- **Busca nas notas** — campo de filtro na lista lateral para localizar notas por título e conteúdo limpo (sem casar tags HTML).
+- **Desfazer e refazer nas notas** — botões explícitos na barra de formatação e atalhos `Ctrl+Z`, `Ctrl+Shift+Z` e `Ctrl+Y`, com histórico próprio por nota (até 50 passos).
+- **Exportar e imprimir notas** — salve a nota em **Markdown (`.md`)** ou imprima/salve em **PDF** preservando a folha pautada, a cor do papel, o título e o checklist.
+- **Exportar SVG e copiar/colar entre projetos no quadro livre** — exporte o desenho como vetor `.svg` (cabeçalho ou menu de contexto) e copie/cole objetos entre projetos e após trocar de tela.
 
 ### Melhorias
 
-- **Atalhos do editor** - os atalhos de formatação do editor de Markdown não interferem mais na escrita das notas.
-- **Barra de título** - o botão "Atualização" ganhou uma margem de respiro à esquerda.
-- **Compatibilidade** - workspaces, projetos e backups antigos continuam carregando normalmente.
+- **Desempenho e histórico do quadro livre** — limite explícito de 50 passos nas pilhas de desfazer/refazer, divisão automática de traços muito longos e culling de itens fora da área visível durante a renderização.
+- **Testes automatizados** — novos testes unitários para as regras do kanban, seleção de pasta, normalização de notas antigas, busca/escape/histórico de notas, divisão de traços, viewport culling e exportação SVG (60 testes passando).

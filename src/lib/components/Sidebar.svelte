@@ -30,6 +30,7 @@
     X,
   } from '@lucide/svelte';
   import { tick } from 'svelte';
+  import { resolveSelectedFolderId } from '$lib/board';
   import { clickOutside } from '$lib/actions';
   import { fileKind, stripFileExtension } from '$lib/formats';
   import { modals, type LibraryKind } from '$lib/modals.svelte';
@@ -136,8 +137,12 @@
 
   const isEmptyTree = $derived(project.prompts.length === 0 && project.promptFolders.length === 0);
   const selectedFolder = $derived.by(() => {
-    if (fileFilter.trim() || sortMode === 'recent' || !store.selectedFolderId) return null;
-    return project.promptFolders.find((folder) => folder.id === store.selectedFolderId) ?? null;
+    const id = resolveSelectedFolderId(
+      project.promptFolders,
+      store.selectedFolderId,
+      Boolean(fileFilter.trim()) || sortMode === 'recent',
+    );
+    return id ? (project.promptFolders.find((folder) => folder.id === id) ?? null) : null;
   });
   const targetFolderId = $derived(selectedFolder?.id ?? null);
 

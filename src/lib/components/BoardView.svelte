@@ -1,9 +1,23 @@
 <script lang="ts">
-  import { Clock, GripVertical, Plus } from '@lucide/svelte';
+  import { tick } from 'svelte';
+  import {
+    ArrowDown,
+    ArrowLeft,
+    ArrowRight,
+    ArrowUp,
+    Clock,
+    EllipsisVertical,
+    GripVertical,
+    Pencil,
+    Plus,
+    Trash2,
+  } from '@lucide/svelte';
   import { modals } from '$lib/modals.svelte';
+  import type { ColumnDirection, TaskDirection } from '$lib/board';
+  import type { BoardColumn, Task } from '$lib/types';
   import { store } from '$lib/workspace.svelte';
-  import type { Task } from '$lib/types';
   import Button from './ui/Button.svelte';
+  import ContextMenu, { type ContextMenuItem } from './ui/ContextMenu.svelte';
 
   const COLUMN_MIME = 'application/x-winlin-column';
   const TASK_MIME = 'application/x-winlin-task';
@@ -14,10 +28,219 @@
   let columnDropTarget = $state<{ id: string; side: 'before' | 'after' } | null>(null);
   let cardDropTarget = $state<{ id: string; side: 'before' | 'after' } | null>(null);
 
+  let renamingColumnId = $state<string | null>(null);
+  let renameValue = $state('');
+  let renameInput = $state<HTMLInputElement | null>(null);
+
+  type BoardMenu =
+    | { kind: 'column'; id: string; x: number; y: number }
+    | { kind: 'task'; id: string; x: number; y: number };
+
+  let menu = $state<BoardMenu | null>(null);
+  let announcement = $state('');
+
   const project = $derived(store.project);
+  const columns = $derived(project.board.columns);
   const tasksFor = (columnId: string) => project.tasks.filter((task) => task.columnId === columnId);
-  const doneColumn = $derived(project.board.columns[project.board.columns.length - 1].id);
+  const doneColumn = $derived(columns[columns.length - 1]?.id ?? '');
   const doneCount = $derived(project.tasks.filter((task) => task.columnId === doneColumn).length);
+
+  const menuItems = $derived.by<ContextMenuItem[]>(() => {
+    if (!menu) return [];
+    if (menu.kind === 'column') {
+      const idx = columns.findIndex((column) => column.id === menu!.id);
+      if (idx === -1) return [];
+      const column = columns[idx];
+      return [
+        { id: 'col:add-task', label: 'Nova tarefa aqui', icon: Plus },
+        { id: 'col:rename', label: 'Renomear coluna', icon: Pencil, hint: 'F2', separated: true },
+        {
+          id: 'col:left',
+          label: 'Mover para a esquerda',
+          icon: ArrowLeft,
+          hint: 'Alt+←',
+          disabled: idx === 0,
+          separated: true,
+        },
+        {
+          id: 'col:right',
+          label: 'Mover para a direita',
+          icon: ArrowRight,
+          hint: 'Alt+→',
+          disabled: idx === columns.length - 1,
+        },
+        {
+          id: 'col:delete',
+          label: `Excluir "${column.name}"`,
+          icon: Trash2,
+          danger: true,
+          separated: true,
+          disabled: columns.length <= 1,
+        },
+      ];
+    }
+    const task = project.tasks.find((item) => item.id === menu!.id);
+    if (!task) return [];
+    const siblings = tasksFor(task.columnId);
+    const taskIdx = siblings.findIndex((item) => item.id === task.id);
+    const colIdx = columns.findIndex((column) => column.id === task.columnId);
+    return [
+      { id: 'task:edit', label: 'Editar tarefa', icon: Pencil },
+      {
+        id: 'task:up',
+        label: 'Mover para cima',
+        icon: ArrowUp,
+        hint: 'Alt+↑',
+        disabled: taskIdx <= 0,
+        separated: true,
+      },
+      {
+        id: 'task:down',
+        label: 'Mover para baixo',
+        icon: ArrowDown,
+        hint: 'Alt+↓',
+        disabled: taskIdx === -1 || taskIdx >= siblings.length - 1,
+      },
+      {
+        id: 'task:left',
+        label: 'Mover para a esquerda',
+        icon: ArrowLeft,
+        hint: 'Alt+←',
+        disabled: colIdx <= 0,
+      },
+      {
+        id: 'task:right',
+        label: 'Mover para a direita',
+        icon: ArrowRight,
+        hint: 'Alt+→',
+        disabled: colIdx === -1 || colIdx >= columns.length - 1,
+      },
+      { id: 'task:delete', label: 'Excluir tarefa', icon: Trash2, danger: true, separated: true },
+    ];
+  });
+
+  function announce(message: string) {
+    announcement = '';
+    queueMicrotask(() => (announcement = message));
+  }
+
+  async function startColumnRename(column: BoardColumn) {
+    renamingColumnId = column.id;
+    renameValue = column.name;
+    await tick();
+    renameInput?.focus();
+    renameInput?.select();
+  }
+
+  function commitColumnRename() {
+    const id = renamingColumnId;
+    if (!id) return;
+    renamingColumnId = null;
+    store.renameColumn(id, renameValue);
+  }
+
+  function cancelColumnRename() {
+    renamingColumnId = null;
+  }
+
+  async function addColumn() {
+    const created = store.addColumn();
+    announce(`Coluna "${created.name}" criada.`);
+    await startColumnRename(created);
+  }
+
+  function requestDeleteColumn(column: BoardColumn) {
+    if (columns.length <= 1) return;
+    const count = tasksFor(column.id).length;
+    const fallback = columns.find((item) => item.id !== column.id)?.name ?? 'a primeira coluna';
+    const message =
+      count > 0
+        ? `A coluna "${column.name}" será excluída e ${count} ${count === 1 ? 'tarefa será movida' : 'tarefas serão movidas'} para "${fallback}".`
+        : `A coluna vazia "${column.name}" será excluída.`;
+    modals.ask({
+      title: 'Excluir coluna?',
+      message,
+      confirmLabel: 'Excluir coluna',
+      action: () => {
+        if (store.deleteColumn(column.id)) announce(`Coluna "${column.name}" excluída.`);
+      },
+    });
+  }
+
+  function moveColumnByKey(column: BoardColumn, direction: ColumnDirection) {
+    if (!store.shiftColumn(column.id, direction)) return;
+    announce(`Coluna "${column.name}" movida para a ${direction === 'left' ? 'esquerda' : 'direita'}.`);
+    void tick().then(() => {
+      document.querySelector<HTMLElement>(`[data-column-head="${CSS.escape(column.id)}"]`)?.focus();
+    });
+  }
+
+  function moveTaskByKey(task: Task, direction: TaskDirection) {
+    if (!store.shiftTask(task.id, direction)) return;
+    const label =
+      direction === 'up'
+        ? 'para cima'
+        : direction === 'down'
+          ? 'para baixo'
+          : direction === 'left'
+            ? 'para a coluna à esquerda'
+            : 'para a coluna à direita';
+    announce(`Tarefa "${task.title}" movida ${label}.`);
+    void tick().then(() => {
+      document.querySelector<HTMLElement>(`[data-task-card="${CSS.escape(task.id)}"]`)?.focus();
+    });
+  }
+
+  function openColumnMenu(event: MouseEvent, columnId: string) {
+    event.preventDefault();
+    event.stopPropagation();
+    menu = { kind: 'column', id: columnId, x: event.clientX, y: event.clientY };
+  }
+
+  function openColumnMenuButton(event: MouseEvent, columnId: string) {
+    event.stopPropagation();
+    const rect = (event.currentTarget as HTMLElement).getBoundingClientRect();
+    menu = { kind: 'column', id: columnId, x: rect.left, y: rect.bottom + 4 };
+  }
+
+  function openTaskMenu(event: MouseEvent, taskId: string) {
+    event.preventDefault();
+    event.stopPropagation();
+    menu = { kind: 'task', id: taskId, x: event.clientX, y: event.clientY };
+  }
+
+  function onMenuPick(id: string) {
+    const current = menu;
+    menu = null;
+    if (!current) return;
+
+    if (current.kind === 'column') {
+      const column = columns.find((item) => item.id === current.id);
+      if (!column) return;
+      if (id === 'col:add-task') modals.task = { columnId: column.id };
+      else if (id === 'col:rename') void startColumnRename(column);
+      else if (id === 'col:left') moveColumnByKey(column, 'left');
+      else if (id === 'col:right') moveColumnByKey(column, 'right');
+      else if (id === 'col:delete') requestDeleteColumn(column);
+      return;
+    }
+
+    const task = project.tasks.find((item) => item.id === current.id);
+    if (!task) return;
+    if (id === 'task:edit') openTask(task);
+    else if (id === 'task:up') moveTaskByKey(task, 'up');
+    else if (id === 'task:down') moveTaskByKey(task, 'down');
+    else if (id === 'task:left') moveTaskByKey(task, 'left');
+    else if (id === 'task:right') moveTaskByKey(task, 'right');
+    else if (id === 'task:delete') {
+      modals.ask({
+        title: 'Excluir tarefa?',
+        message: `"${task.title}" sai do quadro.`,
+        confirmLabel: 'Excluir tarefa',
+        action: () => store.deleteTask(task.id),
+      });
+    }
+  }
 
   function columnSide(element: HTMLElement, clientX: number): 'before' | 'after' {
     const rect = element.getBoundingClientRect();
@@ -82,7 +305,11 @@
   }
 
   function onColumnDragStart(columnId: string, event: DragEvent) {
-    if ((event.target as HTMLElement | null)?.closest('.column-add')) {
+    if (renamingColumnId === columnId) {
+      event.preventDefault();
+      return;
+    }
+    if ((event.target as HTMLElement | null)?.closest('.column-action')) {
       event.preventDefault();
       return;
     }
@@ -161,6 +388,63 @@
     overColumn = null;
   }
 
+  function onColumnHeadKeyDown(column: BoardColumn, event: KeyboardEvent) {
+    if (renamingColumnId === column.id) return;
+    if (event.altKey && event.key === 'ArrowLeft') {
+      event.preventDefault();
+      moveColumnByKey(column, 'left');
+      return;
+    }
+    if (event.altKey && event.key === 'ArrowRight') {
+      event.preventDefault();
+      moveColumnByKey(column, 'right');
+      return;
+    }
+    if (event.key === 'F2') {
+      event.preventDefault();
+      void startColumnRename(column);
+      return;
+    }
+    if (event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10')) {
+      event.preventDefault();
+      const rect = (event.currentTarget as HTMLElement).getBoundingClientRect();
+      menu = { kind: 'column', id: column.id, x: rect.left + 12, y: rect.bottom + 4 };
+    }
+  }
+
+  function onCardKeyDown(task: Task, event: KeyboardEvent) {
+    if (event.altKey && event.key === 'ArrowUp') {
+      event.preventDefault();
+      moveTaskByKey(task, 'up');
+      return;
+    }
+    if (event.altKey && event.key === 'ArrowDown') {
+      event.preventDefault();
+      moveTaskByKey(task, 'down');
+      return;
+    }
+    if (event.altKey && event.key === 'ArrowLeft') {
+      event.preventDefault();
+      moveTaskByKey(task, 'left');
+      return;
+    }
+    if (event.altKey && event.key === 'ArrowRight') {
+      event.preventDefault();
+      moveTaskByKey(task, 'right');
+      return;
+    }
+    if (event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10')) {
+      event.preventDefault();
+      const rect = (event.currentTarget as HTMLElement).getBoundingClientRect();
+      menu = { kind: 'task', id: task.id, x: rect.left + 12, y: rect.bottom - 4 };
+      return;
+    }
+    if (event.key === 'Enter' || event.key === ' ') {
+      event.preventDefault();
+      openTask(task);
+    }
+  }
+
   function openTask(task: Task) {
     modals.task = { task, columnId: task.columnId };
   }
@@ -172,16 +456,22 @@
       <h2>Quadro de tarefas</h2>
       <p>
         {project.tasks.length - doneCount} em aberto · {doneCount}
-        {doneCount === 1 ? 'concluída' : 'concluídas'}
+        {doneCount === 1 ? 'concluída' : 'concluídas'} · {columns.length}
+        {columns.length === 1 ? 'coluna' : 'colunas'}
       </p>
     </div>
-    <Button variant="primary" size="sm" onclick={() => (modals.task = { columnId: project.board.columns[0].id })}>
-      <Plus size={14} strokeWidth={2} /> Nova tarefa
-    </Button>
+    <div class="head-actions">
+      <Button variant="outline" size="sm" onclick={() => void addColumn()}>
+        <Plus size={14} strokeWidth={2} /> Coluna
+      </Button>
+      <Button variant="primary" size="sm" onclick={() => (modals.task = { columnId: columns[0].id })}>
+        <Plus size={14} strokeWidth={2} /> Nova tarefa
+      </Button>
+    </div>
   </header>
 
   <div class="board">
-    {#each project.board.columns as column (column.id)}
+    {#each columns as column (column.id)}
       {@const tasks = tasksFor(column.id)}
       <div
         class="column"
@@ -194,27 +484,75 @@
         ondragleave={(event) => onColumnDragLeave(column.id, event)}
         ondrop={(event) => onDrop(column.id, event)}
       >
-        <!-- svelte-ignore a11y_no_static_element_interactions -->
+        <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
         <header
           class="column-head"
-          draggable="true"
-          title="Arraste para reordenar a coluna"
+          data-column-head={column.id}
+          role="group"
+          tabindex="0"
+          aria-label={`Coluna ${column.name} (${tasks.length} tarefas). Alt+← ou Alt+→ para reordenar, F2 para renomear.`}
+          draggable={renamingColumnId !== column.id}
+          title="Arraste (ou Alt+←/→) para reordenar · duplo clique para renomear"
           ondragstart={(event) => onColumnDragStart(column.id, event)}
           ondragend={onColumnDragEnd}
+          oncontextmenu={(event) => openColumnMenu(event, column.id)}
+          onkeydown={(event) => onColumnHeadKeyDown(column, event)}
         >
           <span class="column-grip" aria-hidden="true">
             <GripVertical size={12} strokeWidth={1.8} />
           </span>
-          <span class="column-name">{column.name}</span>
-          <span class="column-count">{tasks.length}</span>
-          <button
-            type="button"
-            class="column-add"
-            title={`Nova tarefa em ${column.name}`}
-            onclick={() => (modals.task = { columnId: column.id })}
-          >
-            <Plus size={13} strokeWidth={2} />
-          </button>
+          {#if renamingColumnId === column.id}
+            <input
+              bind:this={renameInput}
+              class="column-name-input"
+              type="text"
+              bind:value={renameValue}
+              aria-label={`Novo nome para a coluna ${column.name}`}
+              onkeydown={(event) => {
+                event.stopPropagation();
+                if (event.key === 'Enter') {
+                  event.preventDefault();
+                  commitColumnRename();
+                } else if (event.key === 'Escape') {
+                  event.preventDefault();
+                  cancelColumnRename();
+                }
+              }}
+              onblur={commitColumnRename}
+            />
+          {:else}
+            <span
+              class="column-name"
+              role="presentation"
+              ondblclick={(event) => {
+                event.stopPropagation();
+                void startColumnRename(column);
+              }}
+            >
+              {column.name}
+            </span>
+            <span class="column-count">{tasks.length}</span>
+            <div class="column-actions">
+              <button
+                type="button"
+                class="column-action"
+                title={`Opções de ${column.name}`}
+                aria-label={`Opções da coluna ${column.name}`}
+                onclick={(event) => openColumnMenuButton(event, column.id)}
+              >
+                <EllipsisVertical size={13} strokeWidth={1.8} />
+              </button>
+              <button
+                type="button"
+                class="column-action"
+                title={`Nova tarefa em ${column.name}`}
+                aria-label={`Nova tarefa em ${column.name}`}
+                onclick={() => (modals.task = { columnId: column.id })}
+              >
+                <Plus size={13} strokeWidth={2} />
+              </button>
+            </div>
+          {/if}
         </header>
 
         <div class="cards">
@@ -222,11 +560,13 @@
             <div
               class="sticky"
               data-color={task.color}
+              data-task-card={task.id}
               data-dragging={dragId === task.id}
               data-drop={cardDropTarget?.id === task.id ? cardDropTarget.side : undefined}
               draggable="true"
               role="button"
               tabindex="0"
+              aria-label={`${task.title}. Enter para editar, Alt+setas para mover.`}
               ondragstart={(event) => onCardDragStart(task, event)}
               ondragover={(event) => onCardDragOver(task, event)}
               ondragleave={(event) => onCardDragLeave(task, event)}
@@ -236,13 +576,9 @@
                 overColumn = null;
                 cardDropTarget = null;
               }}
+              oncontextmenu={(event) => openTaskMenu(event, task.id)}
               onclick={() => openTask(task)}
-              onkeydown={(event) => {
-                if (event.key === 'Enter' || event.key === ' ') {
-                  event.preventDefault();
-                  openTask(task);
-                }
-              }}
+              onkeydown={(event) => onCardKeyDown(task, event)}
             >
               <h3>{task.title}</h3>
               {#if task.detail}<p>{task.detail}</p>{/if}
@@ -259,8 +595,31 @@
         </div>
       </div>
     {/each}
+
+    <button
+      type="button"
+      class="add-column-tile"
+      onclick={() => void addColumn()}
+      aria-label="Adicionar nova coluna"
+    >
+      <Plus size={14} strokeWidth={2} />
+      <span>Nova coluna</span>
+    </button>
   </div>
+
+  <div class="sr-only" aria-live="polite" role="status">{announcement}</div>
 </div>
+
+{#if menu}
+  <ContextMenu
+    x={menu.x}
+    y={menu.y}
+    label={menu.kind === 'column' ? 'Ações da coluna' : 'Ações da tarefa'}
+    items={menuItems}
+    onpick={onMenuPick}
+    onclose={() => (menu = null)}
+  />
+{/if}
 
 <style>
   .view {
@@ -295,10 +654,18 @@
     color: var(--muted-foreground);
   }
 
+  .head-actions {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex: none;
+  }
+
   .board {
     flex: 1;
     min-height: 0;
     display: flex;
+    align-items: flex-start;
     gap: 14px;
     padding: 16px 20px 24px;
     overflow-x: auto;
@@ -310,6 +677,7 @@
     display: flex;
     flex-direction: column;
     width: 268px;
+    max-height: 100%;
     flex: none;
     min-height: 0;
     border-radius: 10px;
@@ -352,8 +720,9 @@
   .column-head {
     display: flex;
     align-items: center;
-    gap: 7px;
-    padding: 2px 4px 9px;
+    gap: 6px;
+    padding: 3px 4px 9px;
+    border-radius: 6px;
     cursor: grab;
     user-select: none;
   }
@@ -365,23 +734,43 @@
   .column-grip {
     display: grid;
     place-items: center;
-    margin-right: -3px;
+    margin-right: -2px;
     color: var(--muted-foreground);
     opacity: 0.45;
     transition: opacity 120ms ease;
   }
 
-  .column-head:hover .column-grip {
+  .column-head:hover .column-grip,
+  .column-head:focus-visible .column-grip {
     opacity: 0.9;
   }
 
   .column-name {
+    min-width: 0;
     font-size: 12px;
     font-weight: 500;
     letter-spacing: 0.01em;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .column-name-input {
+    flex: 1;
+    min-width: 0;
+    height: 22px;
+    padding: 0 6px;
+    border: 1px solid var(--accent);
+    border-radius: 4px;
+    background: var(--surface);
+    color: var(--foreground);
+    font-size: 12px;
+    font-weight: 500;
+    outline: none;
   }
 
   .column-count {
+    flex: none;
     font-family: var(--font-mono);
     font-size: 10px;
     color: var(--muted-foreground);
@@ -390,8 +779,15 @@
     padding: 0 4px;
   }
 
-  .column-add {
+  .column-actions {
     margin-left: auto;
+    display: flex;
+    align-items: center;
+    gap: 1px;
+    flex: none;
+  }
+
+  .column-action {
     display: grid;
     place-items: center;
     width: 20px;
@@ -400,7 +796,7 @@
     color: var(--muted-foreground);
   }
 
-  .column-add:hover {
+  .column-action:hover {
     background: var(--muted);
     color: var(--foreground);
   }
@@ -563,5 +959,30 @@
     line-height: 1.5;
     text-align: center;
     color: var(--muted-foreground);
+  }
+
+  .add-column-tile {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    width: 210px;
+    height: 44px;
+    flex: none;
+    border: 1px dashed var(--border-strong);
+    border-radius: 10px;
+    background: transparent;
+    color: var(--muted-foreground);
+    font-size: 12px;
+    transition:
+      border-color 120ms ease,
+      color 120ms ease,
+      background-color 120ms ease;
+  }
+
+  .add-column-tile:hover {
+    border-color: var(--accent);
+    background: var(--accent-soft);
+    color: var(--accent);
   }
 </style>

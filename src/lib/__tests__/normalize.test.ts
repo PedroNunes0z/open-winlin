@@ -77,4 +77,30 @@ describe('normalize', () => {
     expect(ws.projects[0].trash[0].prompt.folderId).toBeNull();
     expect(ws.projects[0].trash[0].folderTrail).toBe('Docs');
   });
+
+  it('normaliza notas antigas sem campo title extraindo da primeira linha', () => {
+    const ws = normalizeWorkspace({
+      projects: [
+        {
+          id: 'p1',
+          name: 'P',
+          prompts: [],
+          notes: [
+            { id: 'n1', text: '## Pauta da reunião\n\n- Tópico A', paper: 'mint' },
+            { id: 'n2', title: '', text: 'Corpo sem título', paper: 'invalid' },
+          ],
+        },
+      ],
+    });
+    expect(ws.projects[0].notes[0]).toMatchObject({
+      id: 'n1',
+      title: 'Pauta da reunião',
+      paper: 'mint',
+    });
+    expect(ws.projects[0].notes[1]).toMatchObject({
+      id: 'n2',
+      title: '',
+      paper: 'cream',
+    });
+  });
 });

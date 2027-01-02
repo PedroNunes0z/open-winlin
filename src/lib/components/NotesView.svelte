@@ -3,25 +3,37 @@
   import {
     Bell,
     Bold,
+    FileDown,
     Heading2,
     Italic,
     List,
     ListChecks,
     ListOrdered,
     Plus,
+    Printer,
     Quote,
+    Redo2,
     RemoveFormatting,
+    Search,
     StickyNote,
     Strikethrough,
     Trash2,
     Underline,
+    Undo2,
+    X,
   } from '@lucide/svelte';
+  import { printNotePdf } from '$lib/export';
   import { modals } from '$lib/modals.svelte';
+  import { isTauri, saveTextAs } from '$lib/native';
   import {
+    formatNoteForDisk,
     isNoteHtmlEmpty,
+    noteMatchesQuery,
     noteTextToHtml,
     noteTitleLabel,
+    pushNoteSnapshot,
     sanitizeNoteHtml,
+    type NoteSnapshot,
   } from '$lib/notes';
   import { store } from '$lib/workspace.svelte';
   import type { PaperColor } from '$lib/types';
@@ -40,10 +52,27 @@
   const project = $derived(store.project);
   const note = $derived(store.activeNote);
 
+  let noteQuery = $state('');
+  const filteredNotes = $derived(project.notes.filter((item) => noteMatchesQuery(item, noteQuery)));
+
   let titleInput = $state<HTMLInputElement | null>(null);
   let editorEl = $state<HTMLDivElement | null>(null);
   let loadedNoteId: string | null = null;
   let editorEmpty = $state(true);
+
+  let historyVersion = $state(0);
+  const undoByNote = new Map<string, NoteSnapshot[]>();
+  const redoByNote = new Map<string, NoteSnapshot[]>();
+  let lastSnapshotAt = 0;
+
+  const canUndo = $derived.by(() => {
+    void historyVersion;
+    return note ? (undoByNote.get(note.id)?.length ?? 0) > 0 : false;
+  });
+  const canRedo = $derived.by(() => {
+    void historyVersion;
+    return note ? (redoByNote.get(note.id)?.length ?? 0) > 0 : false;
+  });
 
   let activeFormats = $state({
     bold: false,
@@ -85,7 +114,111 @@
     return () => document.removeEventListener('selectionchange', onSelectionChange);
   });
 
+  function recordHistory(force = false) {
+    const current = note;
+    if (!current) return;
+    const now = Date.now();
+    if (!force && now - lastSnapshotAt < 650) return;
+    lastSnapshotAt = now;
+    const currentStack = undoByNote.get(current.id) ?? [];
+    const nextStack = pushNoteSnapshot(currentStack, { title: current.title, text: current.text });
+    if (nextStack === currentStack) return;
+    undoByNote.set(current.id, nextStack);
+    redoByNote.set(current.id, []);
+    historyVersion += 1;
+  }
+
+  function applySnapshot(snapshot: NoteSnapshot) {
+    const current = note;
+    if (!current) return;
+    store.updateNote(current.id, { title: snapshot.title, text: snapshot.text });
+    const el = editorEl;
+    if (el) {
+      const html = noteTextToHtml(snapshot.text);
+      el.innerHTML = html;
+      editorEmpty = isNoteHtmlEmpty(html);
+    }
+    updateActiveFormats();
+  }
+
+  function undoNote() {
+    const current = note;
+    if (!current) return;
+    const undoStack = undoByNote.get(current.id) ?? [];
+    const previous = undoStack[undoStack.length - 1];
+    if (!previous) return;
+    undoByNote.set(current.id, undoStack.slice(0, -1));
+    redoByNote.set(
+      current.id,
+      pushNoteSnapshot(redoByNote.get(current.id) ?? [], {
+        title: current.title,
+        text: current.text,
+      }),
+    );
+    lastSnapshotAt = 0;
+    historyVersion += 1;
+    applySnapshot(previous);
+  }
+
+  function redoNote() {
+    const current = note;
+    if (!current) return;
+    const redoStack = redoByNote.get(current.id) ?? [];
+    const next = redoStack[redoStack.length - 1];
+    if (!next) return;
+    redoByNote.set(current.id, redoStack.slice(0, -1));
+    undoByNote.set(
+      current.id,
+      pushNoteSnapshot(undoByNote.get(current.id) ?? [], {
+        title: current.title,
+        text: current.text,
+      }),
+    );
+    lastSnapshotAt = 0;
+    historyVersion += 1;
+    applySnapshot(next);
+  }
+
+  async function exportNoteMarkdown() {
+    const current = note;
+    if (!current) return;
+    const content = formatNoteForDisk(current);
+    const base =
+      noteTitleLabel(current.title)
+        .toLowerCase()
+        .replace(/[^\p{L}\p{N}]+/gu, '-')
+        .replace(/^-|-$/g, '') || 'nota';
+    const fileName = `${base}.md`;
+    if (isTauri) {
+      const saved = await saveTextAs(content, fileName);
+      if (saved) store.notify('Nota exportada em Markdown.');
+      return;
+    }
+    const blob = new Blob([content], { type: 'text/markdown;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = fileName;
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 2000);
+    store.notify('Nota exportada em Markdown.');
+  }
+
+  async function exportNotePdf() {
+    const current = note;
+    if (!current) return;
+    await printNotePdf({
+      title: current.title,
+      bodyHtml: noteTextToHtml(current.text),
+      paper: current.paper,
+      remindLabel: current.remindAt
+        ? `${isOverdue(current.remindAt) ? 'Venceu em' : 'Lembrete para'} ${formatDateTime(current.remindAt)}`
+        : undefined,
+    });
+  }
+
   function createNote() {
+    noteQuery = '';
     store.addNote();
     void tick().then(() => titleInput?.focus());
   }
@@ -137,7 +270,7 @@
     };
   }
 
-  function syncFromEditor() {
+  function syncFromEditor(record = false, force = false) {
     const current = note;
     const el = editorEl;
     if (!current || !el) return;
@@ -146,6 +279,7 @@
     editorEmpty = empty;
     const next = empty ? '' : raw;
     if (next !== current.text) {
+      if (record) recordHistory(force);
       store.updateNote(current.id, { text: next });
     }
   }
@@ -168,26 +302,29 @@
   function execCommand(command: string, value?: string) {
     const el = editorEl;
     if (!el) return;
+    recordHistory(true);
     el.focus();
     document.execCommand(command, false, value);
-    syncFromEditor();
+    syncFromEditor(false);
     updateActiveFormats();
   }
 
   function toggleHeading() {
     const el = editorEl;
     if (!el) return;
+    recordHistory(true);
     el.focus();
     const anchor = selectionAnchor();
     const heading = anchor?.closest('h1, h2, h3');
     document.execCommand('formatBlock', false, heading ? 'p' : 'h2');
-    syncFromEditor();
+    syncFromEditor(false);
     updateActiveFormats();
   }
 
   function toggleQuote() {
     const el = editorEl;
     if (!el) return;
+    recordHistory(true);
     el.focus();
     const anchor = selectionAnchor();
     const quote = anchor?.closest('blockquote');
@@ -199,13 +336,14 @@
     } else {
       document.execCommand('formatBlock', false, 'blockquote');
     }
-    syncFromEditor();
+    syncFromEditor(false);
     updateActiveFormats();
   }
 
   function toggleList(kind: 'ul' | 'ol') {
     const el = editorEl;
     if (!el) return;
+    recordHistory(true);
     el.focus();
     const anchor = selectionAnchor();
     const checklist = anchor?.closest('ul.note-checklist');
@@ -220,13 +358,14 @@
         for (const li of nextList.querySelectorAll('li')) li.removeAttribute('data-checked');
       }
     }
-    syncFromEditor();
+    syncFromEditor(false);
     updateActiveFormats();
   }
 
   function toggleChecklist() {
     const el = editorEl;
     if (!el) return;
+    recordHistory(true);
     el.focus();
     const anchor = selectionAnchor();
     const existingChecklist = anchor?.closest('ul.note-checklist');
@@ -241,7 +380,7 @@
       }
       existingChecklist.replaceWith(fragment);
       if (firstParagraph) placeCaretAtStart(firstParagraph);
-      syncFromEditor();
+      syncFromEditor(false);
       updateActiveFormats();
       return;
     }
@@ -262,7 +401,7 @@
           if (!li.hasAttribute('data-checked')) li.setAttribute('data-checked', 'false');
         }
       }
-      syncFromEditor();
+      syncFromEditor(false);
       updateActiveFormats();
       return;
     }
@@ -273,13 +412,14 @@
       created.classList.add('note-checklist');
       for (const li of created.querySelectorAll('li')) li.setAttribute('data-checked', 'false');
     }
-    syncFromEditor();
+    syncFromEditor(false);
     updateActiveFormats();
   }
 
   function clearFormatting() {
     const el = editorEl;
     if (!el) return;
+    recordHistory(true);
     el.focus();
     document.execCommand('removeFormat');
     const anchor = selectionAnchor();
@@ -292,7 +432,7 @@
       quote.replaceWith(p);
       placeCaretAtStart(p);
     }
-    syncFromEditor();
+    syncFromEditor(false);
     updateActiveFormats();
   }
 
@@ -303,14 +443,28 @@
     const rect = li.getBoundingClientRect();
     if (event.clientX >= rect.left && event.clientX <= rect.left + 24) {
       event.preventDefault();
+      recordHistory(true);
       li.dataset.checked = li.dataset.checked === 'true' ? 'false' : 'true';
-      syncFromEditor();
+      syncFromEditor(false);
     }
   }
 
   function onEditorKeyDown(event: KeyboardEvent) {
     const mod = event.ctrlKey || event.metaKey;
     const key = event.key.toLowerCase();
+    if (mod && key === 'z') {
+      event.preventDefault();
+      event.stopPropagation();
+      if (event.shiftKey) redoNote();
+      else undoNote();
+      return;
+    }
+    if (mod && key === 'y') {
+      event.preventDefault();
+      event.stopPropagation();
+      redoNote();
+      return;
+    }
     if (mod && key === 'b') {
       event.preventDefault();
       event.stopPropagation();
@@ -336,7 +490,7 @@
           const nextLi = selectionAnchor()?.closest('ul.note-checklist > li') as HTMLElement | null;
           if (nextLi && nextLi !== prevLi) {
             nextLi.dataset.checked = 'false';
-            syncFromEditor();
+            syncFromEditor(false);
           }
         });
       }
@@ -345,6 +499,7 @@
 
   function onEditorPaste(event: ClipboardEvent) {
     event.preventDefault();
+    recordHistory(true);
     const html = event.clipboardData?.getData('text/html');
     const plain = event.clipboardData?.getData('text/plain') ?? '';
     if (html) {
@@ -352,7 +507,7 @@
     } else if (plain) {
       document.execCommand('insertText', false, plain);
     }
-    syncFromEditor();
+    syncFromEditor(false);
     updateActiveFormats();
   }
 </script>
@@ -378,33 +533,78 @@
   {:else}
     <div class="layout">
       <aside class="list" aria-label="Notas">
-        {#each project.notes as item (item.id)}
-          <button
-            type="button"
-            class="list-row"
-            data-paper={item.paper}
-            data-active={note?.id === item.id}
-            onclick={() => store.selectNote(item.id)}
-          >
-            <span class="list-title">{noteTitleLabel(item.title)}</span>
-            {#if item.remindAt}
-              <span
-                class="list-remind-dot"
-                data-overdue={isOverdue(item.remindAt)}
-                title={`Lembrete: ${formatDateTime(item.remindAt)}`}
-                aria-label={`Lembrete para ${formatDateTime(item.remindAt)}`}
-              >
-                <Bell size={11} strokeWidth={1.9} />
-              </span>
-            {/if}
-          </button>
-        {/each}
+        <div class="note-search">
+          <Search size={12} strokeWidth={1.9} />
+          <input
+            type="search"
+            class="note-search-input"
+            placeholder="Buscar notas…"
+            aria-label="Buscar notas por título ou conteúdo"
+            bind:value={noteQuery}
+          />
+          {#if noteQuery}
+            <button
+              type="button"
+              class="note-search-clear"
+              aria-label="Limpar busca"
+              onclick={() => (noteQuery = '')}
+            >
+              <X size={11} strokeWidth={2} />
+            </button>
+          {/if}
+        </div>
+        {#if filteredNotes.length === 0}
+          <p class="list-empty">Nenhuma nota encontrada.</p>
+        {:else}
+          {#each filteredNotes as item (item.id)}
+            <button
+              type="button"
+              class="list-row"
+              data-paper={item.paper}
+              data-active={note?.id === item.id}
+              onclick={() => store.selectNote(item.id)}
+            >
+              <span class="list-title">{noteTitleLabel(item.title)}</span>
+              {#if item.remindAt}
+                <span
+                  class="list-remind-dot"
+                  data-overdue={isOverdue(item.remindAt)}
+                  title={`Lembrete: ${formatDateTime(item.remindAt)}`}
+                  aria-label={`Lembrete para ${formatDateTime(item.remindAt)}`}
+                >
+                  <Bell size={11} strokeWidth={1.9} />
+                </span>
+              {/if}
+            </button>
+          {/each}
+        {/if}
       </aside>
 
       {#if note}
         <section class="sheet-wrap">
           <div class="sheet-tools">
             <div class="formats" role="toolbar" aria-label="Formatação da nota">
+              <button
+                type="button"
+                title="Desfazer (Ctrl+Z)"
+                aria-label="Desfazer"
+                disabled={!canUndo}
+                onmousedown={(event) => event.preventDefault()}
+                onclick={undoNote}
+              >
+                <Undo2 size={13} strokeWidth={1.9} />
+              </button>
+              <button
+                type="button"
+                title="Refazer (Ctrl+Shift+Z)"
+                aria-label="Refazer"
+                disabled={!canRedo}
+                onmousedown={(event) => event.preventDefault()}
+                onclick={redoNote}
+              >
+                <Redo2 size={13} strokeWidth={1.9} />
+              </button>
+              <span class="tool-sep tool-sep--inner" aria-hidden="true"></span>
               <button
                 type="button"
                 title="Negrito (Ctrl+B)"
@@ -546,6 +746,24 @@
             <div class="tool-end">
               <button
                 type="button"
+                class="tool-action"
+                title="Exportar nota como Markdown (.md)"
+                aria-label="Exportar nota como Markdown"
+                onclick={() => void exportNoteMarkdown()}
+              >
+                <FileDown size={13} strokeWidth={1.8} />
+              </button>
+              <button
+                type="button"
+                class="tool-action"
+                title="Imprimir ou salvar nota em PDF"
+                aria-label="Imprimir ou salvar nota em PDF"
+                onclick={() => void exportNotePdf()}
+              >
+                <Printer size={13} strokeWidth={1.8} />
+              </button>
+              <button
+                type="button"
                 class="delete"
                 title="Excluir nota"
                 aria-label="Excluir nota"
@@ -575,6 +793,7 @@
                   value={note.title}
                   oninput={(event) => {
                     const value = (event.currentTarget as HTMLInputElement).value;
+                    recordHistory(false);
                     store.updateNote(note.id, { title: value });
                   }}
                   onkeydown={(event) => {
@@ -596,7 +815,7 @@
                   aria-label="Conteúdo da nota"
                   data-empty={editorEmpty}
                   data-placeholder="Escreva sua nota aqui…"
-                  oninput={syncFromEditor}
+                  oninput={() => syncFromEditor(true, false)}
                   onclick={onEditorClick}
                   onkeydown={onEditorKeyDown}
                   onpaste={onEditorPaste}
@@ -739,6 +958,55 @@
     overflow-y: auto;
     padding: 10px;
     background: var(--surface-2);
+  }
+
+  .note-search {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    height: 28px;
+    padding: 0 7px;
+    margin-bottom: 4px;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    background: var(--surface);
+    color: var(--muted-foreground);
+    flex: none;
+  }
+
+  .note-search:focus-within {
+    border-color: var(--accent);
+  }
+
+  .note-search-input {
+    flex: 1;
+    min-width: 0;
+    border: 0;
+    outline: none;
+    background: transparent;
+    color: var(--foreground);
+    font-size: 11.5px;
+  }
+
+  .note-search-clear {
+    display: grid;
+    place-items: center;
+    width: 18px;
+    height: 18px;
+    border-radius: 4px;
+    color: var(--muted-foreground);
+  }
+
+  .note-search-clear:hover {
+    background: var(--muted);
+    color: var(--foreground);
+  }
+
+  .list-empty {
+    margin: 10px 4px;
+    font-size: 11.5px;
+    color: var(--muted-foreground);
+    text-align: center;
   }
 
   /* Cartão estilizado como miniatura do próprio papel, exibindo só o título. */
@@ -916,6 +1184,25 @@
     align-items: center;
     gap: 4px;
     margin-left: auto;
+  }
+
+  .formats button:disabled {
+    opacity: 0.35;
+    cursor: default;
+  }
+
+  .tool-action {
+    display: grid;
+    place-items: center;
+    width: 26px;
+    height: 26px;
+    border-radius: 5px;
+    color: var(--muted-foreground);
+  }
+
+  .tool-action:hover {
+    background: var(--muted);
+    color: var(--foreground);
   }
 
   .delete {

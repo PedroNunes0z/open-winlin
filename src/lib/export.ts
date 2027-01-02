@@ -320,7 +320,10 @@ ${bodyHtml}
 
 /** PDF pela mesma página impressa do navegador: mantém texto selecionável. */
 export async function printMarkdownPdf(title: string, bodyHtml: string): Promise<void> {
-  const doc = buildMarkdownHtml({ title, bodyHtml, source: '' });
+  await printHtmlDocument(buildMarkdownHtml({ title, bodyHtml, source: '' }));
+}
+
+async function printHtmlDocument(doc: string): Promise<void> {
   const frame = document.createElement('iframe');
   frame.setAttribute('aria-hidden', 'true');
   frame.style.cssText = 'position:fixed;right:0;bottom:0;width:0;height:0;border:0;opacity:0;';
@@ -338,4 +341,106 @@ export async function printMarkdownPdf(title: string, bodyHtml: string): Promise
     // O diálogo de impressão pode segurar a janela; o quadro só sai depois dele.
     setTimeout(() => frame.remove(), 1500);
   }
+}
+
+const PAPER_PRINT_PALETTE: Record<string, { bg: string; ink: string; margin: string }> = {
+  cream: { bg: '#f6f0dd', ink: '#2b2a20', margin: 'rgba(190, 70, 60, 0.34)' },
+  rose: { bg: '#f5e3e4', ink: '#332527', margin: 'rgba(185, 68, 82, 0.3)' },
+  mint: { bg: '#e3f0e5', ink: '#1f2f25', margin: 'rgba(180, 72, 64, 0.28)' },
+  sky: { bg: '#e3edf5', ink: '#1e2c36', margin: 'rgba(185, 72, 66, 0.28)' },
+  lilac: { bg: '#ebe5f3', ink: '#292434', margin: 'rgba(185, 70, 84, 0.28)' },
+  sand: { bg: '#f0e4cf', ink: '#31291d', margin: 'rgba(188, 70, 58, 0.32)' },
+};
+
+/** Imprime/salva uma nota em PDF preservando a folha pautada e o título. */
+export async function printNotePdf(options: {
+  title: string;
+  bodyHtml: string;
+  paper: string;
+  remindLabel?: string;
+}): Promise<void> {
+  const palette = PAPER_PRINT_PALETTE[options.paper] ?? PAPER_PRINT_PALETTE.cream;
+  const heading = escapeHtml(options.title.trim() || 'Sem título');
+  const remind = options.remindLabel
+    ? `<p class="remind">${escapeHtml(options.remindLabel)}</p>`
+    : '';
+  const doc = `<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<title>${heading}</title>
+<style>
+:root { color-scheme: light; }
+* { box-sizing: border-box; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+body {
+  margin: 0;
+  padding: 24px;
+  background: #fff;
+  color: ${palette.ink};
+  font-family: Georgia, 'Iowan Old Style', 'Times New Roman', serif;
+}
+.sheet {
+  display: flex;
+  max-width: 720px;
+  min-height: 820px;
+  margin: 0 auto;
+  border-radius: 5px;
+  border: 1px solid rgba(40, 40, 30, 0.16);
+  background: ${palette.bg};
+  overflow: hidden;
+}
+.gutter {
+  flex: none;
+  width: 38px;
+  background: linear-gradient(to right, transparent 31px, ${palette.margin} 31px, ${palette.margin} 32px, transparent 32px);
+}
+.content { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.head {
+  padding: 18px 26px 10px 16px;
+  border-bottom: 1.5px solid rgba(40, 40, 30, 0.24);
+}
+h1 { margin: 0; font-size: 22px; font-weight: 600; line-height: 1.25; }
+.remind { margin: 4px 0 0; font-family: 'Cascadia Code', Consolas, monospace; font-size: 11px; opacity: 0.7; }
+.body {
+  flex: 1;
+  padding: 0 26px 30px 16px;
+  font-size: 16px;
+  line-height: 30px;
+  background-image: repeating-linear-gradient(to bottom, transparent 0 29px, rgba(40, 40, 30, 0.18) 29px 30px);
+}
+.body p, .body div, .body h2, .body h3, .body blockquote, .body ul, .body ol, .body li { margin: 0; line-height: 30px; }
+.body h2, .body h3 { font-size: 19px; font-weight: 600; }
+.body blockquote { padding-left: 12px; border-left: 2.5px solid ${palette.margin}; font-style: italic; }
+.body ul, .body ol { padding-left: 22px; }
+.body ul.note-checklist { list-style: none; padding-left: 0; }
+.body ul.note-checklist > li { position: relative; padding-left: 24px; }
+.body ul.note-checklist > li::before {
+  content: '';
+  position: absolute;
+  left: 1px;
+  top: 7.5px;
+  width: 14px;
+  height: 14px;
+  border-radius: 3.5px;
+  border: 1.5px solid rgba(40, 40, 30, 0.45);
+}
+.body ul.note-checklist > li[data-checked='true'] { text-decoration: line-through; opacity: 0.6; }
+.body ul.note-checklist > li[data-checked='true']::before {
+  border-color: #1f6449;
+  background: #1f6449;
+}
+@media print { body { padding: 0; } .sheet { border: 0; max-width: none; } }
+</style>
+</head>
+<body>
+<article class="sheet">
+  <div class="gutter"></div>
+  <div class="content">
+    <header class="head"><h1>${heading}</h1>${remind}</header>
+    <div class="body">${options.bodyHtml}</div>
+  </div>
+</article>
+</body>
+</html>`;
+  await printHtmlDocument(doc);
 }

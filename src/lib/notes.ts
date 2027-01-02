@@ -77,6 +77,44 @@ export function noteTitleLabel(title: string): string {
   return title.trim() || 'Sem título';
 }
 
+/** Texto simples sem tags HTML nem entidades, para busca na lista de notas. */
+export function notePlainText(text: string): string {
+  if (!text) return '';
+  if (!looksLikeNoteHtml(text)) return text;
+  return decodeEntities(
+    text
+      .replace(/<br\s*\/?>/gi, ' ')
+      .replace(/<\/(?:p|div|li|h[1-6]|blockquote)>/gi, ' ')
+      .replace(/<[^>]+>/g, ''),
+  )
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+export function noteMatchesQuery(
+  note: Pick<Note, 'title' | 'text'>,
+  query: string,
+): boolean {
+  const needle = query.trim().toLowerCase();
+  if (!needle) return true;
+  if (note.title.toLowerCase().includes(needle)) return true;
+  return notePlainText(note.text).toLowerCase().includes(needle);
+}
+
+export const MAX_NOTE_HISTORY = 50;
+
+export interface NoteSnapshot {
+  title: string;
+  text: string;
+}
+
+/** Mantém o histórico de desfazer/refazer de uma nota com limite fixo. */
+export function pushNoteSnapshot(stack: NoteSnapshot[], snapshot: NoteSnapshot): NoteSnapshot[] {
+  const last = stack[stack.length - 1];
+  if (last && last.title === snapshot.title && last.text === snapshot.text) return stack;
+  return [...stack.slice(-(MAX_NOTE_HISTORY - 1)), snapshot];
+}
+
 function inlineMarkdownToHtml(raw: string): string {
   let out = escapeNoteHtml(raw);
   out = out.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
